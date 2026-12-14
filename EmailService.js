@@ -106,9 +106,27 @@ const EmailService = {
    *
    * @param {object} row - 행 데이터
    */
+  /**
+   * 휴가 종료일(없으면 시작일)이 오늘(한국 시간)보다 이전이면 true
+   */
+  _isPastLeave(row) {
+    const end = Utils.toDate(row.휴가종료일자) || Utils.toDate(row.휴가시작일자);
+    if (!end) return false;
+    const tz = "Asia/Seoul";
+    const fmt = d => Utilities.formatDate(d, tz, "yyyy-MM-dd");
+    return fmt(end) < fmt(new Date());
+  },
+
   sendAnnouncementEmail(row) {
     if (!SETTINGS.ANNOUNCEMENT_EMAIL_SUBJECT || !SETTINGS.ANNOUNCEMENT_EMAIL) {
       Logger.log("⚠️ ANNOUNCEMENT_EMAIL_SUBJECT / ANNOUNCEMENT_EMAIL 설정이 없어 전사 공지를 건너뜁니다.");
+      return;
+    }
+
+    // 이미 지난 휴가(종료일이 오늘보다 이전)는 전사 공지 생략
+    // 예) 12/13 휴가를 12/14에 승인 → 공지 안 함
+    if (this._isPastLeave(row)) {
+      Logger.log(`⏭️ 지난 휴가라 전사 공지 생략: ${row.요청자}`);
       return;
     }
 
