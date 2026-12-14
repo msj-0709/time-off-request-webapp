@@ -29,6 +29,8 @@ const CONFIG = {
 
   // 웹앱 URL (배포 후 업데이트 필요)
   WEB_APP_URL: "https://script.google.com/macros/s/AKfycbzVg3ko1cP9ruzNhKiexTwrmqmEzkGG1myQRiz4X2h4-tmKlIPj1WEA-PE5wHfS4935EQ/exec",
+  // 앱 아이콘 (브라우저 탭 / 안드로이드 홈 화면). GitHub 저장소 icons/ 폴더의 이미지
+  APP_ICON_URL: "https://raw.githubusercontent.com/msj-0709/time-off-request-webapp/main/icons/icon-192.png",
 
   // 구글 폼 URL
   GOOGLE_FORM_URL: "https://docs.google.com/forms/d/e/1FAIpQLScS7vrwfVSWSnJazy9_aHpPTdnOJvNH6TIX6EW8l-SDVk_7pw/viewform",
