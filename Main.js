@@ -32,8 +32,10 @@ function doGet(e) {
         tpl.bootJson = "null";   // 토큰 만료 등 → 클라이언트가 평소처럼 처리
       }
     }
-    return tpl
-      .evaluate()
+    const out = tpl.evaluate();
+    // 아이콘 지정이 실패해도 앱은 열리도록 분리
+    try { out.setFaviconUrl(CONFIG.APP_ICON_URL); } catch (e) { console.warn("favicon: " + e); }
+    return out
       .setTitle("휴가 신청")
       .addMetaTag("viewport", "width=device-width, initial-scale=1, viewport-fit=cover")
       .addMetaTag("mobile-web-app-capable", "yes")
