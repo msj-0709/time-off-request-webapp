@@ -40,6 +40,7 @@ function _bootstrap_(ctx, manager, opts) {
 
   const mine = dtos
     .filter(r => r.email === ctx.email)
+    .map(r => Object.assign(r, { actorName: r.actor ? (nameMap[String(r.actor).toLowerCase()] || r.actor) : "" }))
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
   const inbox = dtos
@@ -158,8 +159,8 @@ function approveRequest(token, id) {
 }
 
 /** 반려 (앱 내 승인함) */
-function denyRequest(token, id) {
-  return _decide_(token, id, STATES.DENIED);
+function denyRequest(token, id, reason) {
+  return _decide_(token, id, STATES.DENIED, reason);
 }
 
 /**
@@ -210,7 +211,7 @@ function _checkLeaveAvailable_(ctx, name, rows, start) {
   }
 }
 
-function _decide_(token, id, state) {
+function _decide_(token, id, state, reason) {
   const ctx = _ctx_(token);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -226,7 +227,7 @@ function _decide_(token, id, state) {
     }
 
     if (state === STATES.APPROVED) manager.approve(id, ctx.email);
-    else manager.deny(id, ctx.email);
+    else manager.deny(id, ctx.email, reason);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -267,6 +268,8 @@ function _toDto_(r, holidays) {
     state: String(r.state || ""),
     actor: String(r.actor || ""),
     reason: String(r.휴가사유 || ""),
+    decidedAt: r.처리일시 instanceof Date ? Utilities.formatDate(r.처리일시, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm") : "",
+    denyReason: String(r.반려사유 || ""),
     createdAt: r.타임스탬프 instanceof Date
       ? Utilities.formatDate(r.타임스탬프, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm") : "",
     days: _leaveDays_(start, end, sub, holidays)

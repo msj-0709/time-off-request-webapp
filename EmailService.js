@@ -70,7 +70,11 @@ const EmailService = {
     }
 
     const subject = Utils.processTemplate(SETTINGS.USER_DENIED_EMAIL_SUBJECT, row);
-    const body = Utils.processTemplate(SETTINGS.USER_DENIED_EMAIL, row);
+    let body = Utils.processTemplate(SETTINGS.USER_DENIED_EMAIL, row);
+    if (row.반려사유) {
+      body += `<div style="font-family:'Malgun Gothic',sans-serif;max-width:500px;margin:12px auto;padding:16px 20px;border-radius:12px;background:#fef2f2;color:#1f2937">` +
+        `<b style="color:#dc2626">반려 사유</b><br>${Utils.escapeHtml(row.반려사유)}</div>`;
+    }
 
     this._send(targetEmail, subject, body);
     Logger.log(`📧 반려 메일 발송: ${targetEmail}`);

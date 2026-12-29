@@ -13,7 +13,7 @@ class SheetManager {
    */
   constructor(sheet) {
     this.sheet = sheet;
-    this.REQUIRED_COLUMNS = ['state', 'actor', 'identifier', 'eventId', '휴가사유'];
+    this.REQUIRED_COLUMNS = ['state', 'actor', 'identifier', 'eventId', '휴가사유', '처리일시', '반려사유'];
     
     // 시트 전체를 한 번에 읽어 헤더/데이터를 만든다 (왕복 호출 최소화)
     let values = this._readAll();
@@ -64,6 +64,7 @@ class SheetManager {
 
     row.state = STATES.APPROVED;
     row.actor = actorEmail || Utils.extractEmail(row.승인자) || "";
+    row.처리일시 = new Date();
     
     // 연차구분 처리
     if (row.휴가구분 !== "연차") {
@@ -98,7 +99,7 @@ class SheetManager {
    * @param {string} uuid - 식별자
    * @param {string} actorEmail - 반려자 이메일
    */
-  deny(uuid, actorEmail) {
+  deny(uuid, actorEmail, reason) {
     const row = this._findByUuid(uuid);
 
     if (!row) {
@@ -113,6 +114,8 @@ class SheetManager {
 
     row.state = STATES.DENIED;
     row.actor = actorEmail || Utils.extractEmail(row.승인자) || "";
+    row.처리일시 = new Date();
+    row.반려사유 = String(reason || "").trim().slice(0, 500);
     
     // 반려 메일 발송
     EmailService.sendDenialEmail(row);
@@ -176,6 +179,7 @@ class SheetManager {
 
     row.state = STATES.CANCELLED;
     row.actor = actorEmail || Utils.extractEmail(row.승인자) || "";
+    row.처리일시 = new Date();
     EmailService.sendCancellationEmail(row);
     this._saveRow(row);
     Logger.log(`🚫 취소 완료: ${row.__row}행`);
@@ -284,6 +288,7 @@ class SheetManager {
    * 행 데이터를 시트에 저장
    */
   _saveRow(row) {
+    this._saveExtra(row);
     const stateCol = this.headers.indexOf("state") + 1;
     const actorCol = this.headers.indexOf("actor") + 1;
     const idCol = this.headers.indexOf("identifier") + 1;
@@ -318,6 +323,14 @@ class SheetManager {
     }
 
     Logger.log(`시트 저장: ${row.__row}행, state=${row.state}`);
+  }
+
+  /** 처리일시·반려사유 저장 (컬럼이 있을 때만) */
+  _saveExtra(row) {
+    ["처리일시", "반려사유"].forEach(k => {
+      const c = this.headers.indexOf(k) + 1;
+      if (c > 0 && row[k] !== undefined && row[k] !== "") this.sheet.getRange(row.__row, c).setValue(row[k]);
+    });
   }
 
   /**
