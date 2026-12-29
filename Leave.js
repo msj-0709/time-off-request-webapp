@@ -443,7 +443,8 @@ function _leaveUsed_(emp, rows, holidays, ps, pe) {
     if (!s) return;
     if (sub.indexOf("반차") >= 0) {
       if (s >= ps && s <= pe) used += 0.5;
-    } else if (sub === "종일 연차") {
+    } else if (sub === "종일 연차" || (!sub.trim() && (String(r.휴가구분 || "").trim() || "연차") === "연차")) {
+      // 연차 구분이 비어 있는 예전 연차 행도 종일 연차로 셈 (연도별 사용 현황과 같은 기준)
       const a = s > ps ? s : ps, b = e < pe ? e : pe;
       if (a <= b) used += _leaveDays_(a, b, "종일 연차", holidays);
     }
