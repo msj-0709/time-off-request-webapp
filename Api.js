@@ -302,6 +302,10 @@ function _emailNameMap_(rows) {
     const email = String(r.이메일주소 || "").toLowerCase();
     if (email && r.요청자) map[email] = String(r.요청자).trim();
   });
+  // 관리 탭 '직원관리'에 등록된 이름이 가장 우선 (신청 이력이 없는 사람도 이름 표시)
+  try {
+    _leaveMaster_(rows).employees.forEach(e => { if (e.email && e.name) map[e.email] = e.name; });
+  } catch (e) {}
   return map;
 }
 
