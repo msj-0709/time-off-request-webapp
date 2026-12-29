@@ -377,7 +377,8 @@
       '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>' +
       (res.user.isAdmin ? '' : ' · <button class="linkbtn" id="diagBtn" type="button">권한 확인</button>');
     $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
-    if (!res.user.isAdmin && $("adminTab").classList.contains("on")) document.querySelector('nav button[data-tab="new"]').click();
+    $("inboxTab").classList.toggle("hidden", !res.user.isAdmin);   // 승인함은 관리자만
+    if (!res.user.isAdmin && ($("adminTab").classList.contains("on") || $("inboxTab").classList.contains("on"))) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
 
     renderBalance();
@@ -391,6 +392,8 @@
 
   function renderBalance() {
     var b = data.balance, c = $("balanceCard");
+    c.classList.toggle("hidden", !!(b && b.hq === false));   // 본사 근무자가 아니면 연차 카드 숨김
+    if (b && b.hq === false) return;
     if (!b) { c.innerHTML = '<h2>내 연차</h2><div class="hint">직원 목록에 등록되어 있지 않아 잔여 연차를 표시할 수 없습니다. 관리자에게 등록을 요청해 주세요.</div>'; return; }
     c.innerHTML = '<h2>내 연차</h2><div class="stats">' +
       '<div class="stat main"><b>' + b.remaining + '</b><span>사용 가능</span></div>' +
@@ -678,7 +681,7 @@
     }
 
     var list = d.employees.slice().sort(function (a, b) {
-      var ra = isRetired(a) ? 1 : 0, rb = isRetired(b) ? 1 : 0;
+      var ra = (isRetired(a) ? 2 : 0) + (a.hq === false ? 1 : 0), rb = (isRetired(b) ? 2 : 0) + (b.hq === false ? 1 : 0);
       return ra - rb || String(a.joinDate).localeCompare(String(b.joinDate));
     });
     h += '<div class="card"><div class="top" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
@@ -696,6 +699,7 @@
       (isRetired(e) ? ' <span class="badge s-CANCELLED">퇴사</span>' : '') + '</b>' +
       '<button class="btn ghost sm" type="button" data-emp-edit="' + esc(e.name) + '">수정 · 조정</button></div>' +
       '<div class="meta">입사 ' + esc(e.joinDate || "미입력") + (b ? ' · 근속 ' + esc(b.tenure) : '') + (e.email ? ' · ' + esc(e.email) : ' · <span style="color:var(--bad)">이메일 없음</span>') + '</div>';
+    if (e.hq === false) s += '<div class="meta">본사 외 근무 · 앱에서 연차 관리 안 함</div>';
     if (b) {
       s += '<div class="meta">' + esc(b.basisLabel) + ' ' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ' · ' + esc(b.detail) + '</div>' +
         '<div class="stats4"><div><b>' + b.base + '</b><span>발생</span></div><div><b>' + (b.adjust ? num(b.adjust) : 0) + '</b><span>조정</span></div>' +
@@ -716,10 +720,12 @@
       '<div class="row2"><div><label for="eJoin">입사일</label><input id="eJoin" type="date" value="' + esc(e.joinDate || "") + '"></div>' +
       '<div><label for="eLeave">퇴사일 (선택)</label><input id="eLeave" type="date" value="' + esc(e.leaveDate || "") + '"></div></div>' +
       '<label for="eMemo">메모 (선택)</label><input id="eMemo" value="' + esc(e.memo || "") + '">' +
+      '<label class="chk" style="display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:600"><input id="eHq" type="checkbox" style="width:20px;height:20px"' + (e.hq === false ? '' : ' checked') + '> 본사 근무자 (앱에서 연차 관리)</label>' +
       '<div style="height:12px"></div><div class="actions" style="display:flex;gap:8px">' +
       '<button class="btn ghost" type="button" id="eCancel">닫기</button><button class="btn" type="button" id="eSave">저장</button></div>';
     if (!isNew) {
       h += '<button class="linkbtn" type="button" id="eDelete" style="color:var(--bad)">직원 삭제</button>';
+      if (e.hq === false) return h + '</div>';
       var b = e.balance;
       h += '<h2 style="margin-top:18px">연차 조정' + (b ? ' <span class="hint">(' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ')</span>' : '') + '</h2>';
       var adjs = (e.adjustments || []).concat(e.futureAdjustments || []);
@@ -748,7 +754,7 @@
     if (t.id === "eCancel") { admin.edit = null; renderAdmin(); return; }
     if (t.id === "eSave") {
       var orig = admin.edit === "__new" ? "" : admin.edit;
-      var e = { origName: orig, name: $("eName").value, email: $("eEmail").value, joinDate: $("eJoin").value, leaveDate: $("eLeave").value, memo: $("eMemo").value };
+      var e = { origName: orig, name: $("eName").value, email: $("eEmail").value, joinDate: $("eJoin").value, leaveDate: $("eLeave").value, memo: $("eMemo").value, hq: $("eHq").checked };
       adminCall("adminSaveEmployee", [e], "저장되었습니다.", function () { admin.edit = null; });
       return;
     }
