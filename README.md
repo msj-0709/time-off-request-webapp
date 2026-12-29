@@ -197,3 +197,27 @@ clasp logs
 
 - Script ID: `1oNEjxZeIswwbIS9RYNlyT3JyNGgcjZtbBe2YJPdinr_OW86ZxwXoqp-c`
 - 로컬 `.js` 파일은 GAS에 `.gs` 확장자로 업로드됩니다.
+
+## 주간업무보고 (📝 주간보고 탭)
+
+- 로그인한 직원이 휴대폰에서 작성 → 받는 사람에게 메일 발송 (본문 표 + 같은 양식 Word 첨부)
+- 제목: `주간업무보고_YYYYMMDD_이름` (해당 주 금요일), 금주(월~금)·차주(월~금) 기간 자동
+- 받는 사람: 관리 탭 '주간업무보고'에서 지정 (직원은 바꿀 수 없음). 참조는 직원이 `＋`로 추가, 다음 주에 다시 불러옴. 작성자 본인은 자동 참조
+- 지난주 '차주 계획'을 이번 주 '금주 실적'으로 불러오기, 내 휴가를 기타 사항에 자동 채우기, 기기 자동 저장·임시 저장
+- 기록: `주간업무보고` 시트, 관리 탭에 이번 주 제출 현황
+- 양식: `WeeklyTemplate.html` (Word 양식을 base64로 저장, `{{AUTHOR}}` 등 자리표시자)
+
+### 직원 본인 Gmail로 보내기 (관리자 1회 설정)
+
+설정 전에는 앱 계정으로 보내고 보낸 사람 이름·회신 주소를 작성자로 표시합니다.
+설정하면 각 직원의 Gmail에서 발송되고 각자 보낸편지함에 남습니다.
+
+1. Google Cloud 콘솔: 프로젝트 만들기 → Gmail API 사용 설정 → 서비스 계정 만들기 → 키 추가(JSON) 다운로드
+2. Google 관리 콘솔: 보안 → 액세스 및 데이터 관리 → API 제어 → 도메인 전체 위임 → 새로 추가
+   - 클라이언트 ID: 서비스 계정의 고유 ID(숫자)
+   - 범위: `https://www.googleapis.com/auth/gmail.send`
+3. Apps Script 편집기: 프로젝트 설정 → 스크립트 속성 → `GMAIL_SA_KEY` = JSON 키 파일 내용 전체
+4. `appsscript.json`의 `oauthScopes`에 `https://www.googleapis.com/auth/script.external_request` 추가 후 배포,
+   배포 직후 편집기에서 아무 함수나 한 번 실행해 권한 승인 (승인 전에는 앱이 열리지 않음)
+
+키 파일은 저장소에 올리지 마세요.
