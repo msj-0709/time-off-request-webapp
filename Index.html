@@ -638,7 +638,7 @@
   })();
 
   // ---------- 관리 (관리자) ----------
-  var admin = { data: null, edit: null, basis: null };
+  var admin = { data: null, edit: null };
 
   function adminCall(fn, args, okMsg, after) {
     run(fn, [getToken()].concat(args || []), function (res) {
@@ -653,20 +653,13 @@
 
   function renderAdmin() {
     var d = admin.data; if (!d) return;
-    var p = d.policy, basis = admin.basis || p.basis, h = "";
+    var p = d.policy, h = "";
 
-    h += '<div class="card"><h2>연차 기준</h2><div class="chips" id="basisChips">' +
-      '<div class="chip' + (basis === "HIRE" ? " on" : "") + '" data-basis="HIRE">입사일 기준</div>' +
-      '<div class="chip' + (basis === "FISCAL" ? " on" : "") + '" data-basis="FISCAL">회계연도 기준 (1/1)</div></div>';
-    if (basis === "FISCAL") {
-      h += '<label for="polYear">회계연도 기준 적용 시작 연도</label><input id="polYear" type="number" inputmode="numeric" value="' + esc(p.fiscalFromYear) + '">' +
-        '<div class="hint">그 전 해까지는 입사일 기준, 시작 연도 1월 1일부터 매년 1/1에 연차가 새로 발생합니다.<br>' +
-        '입사 1년 미만: 입사일부터 매월 1일(최대 11일), 1/1에 리셋 안 함 · 1년 되는 해: 남은 기간 비율만큼(15일 × 남은 일수/365, 0.5일 단위 올림) · 그다음 해부터: 15일 + 2년마다 1일(최대 25일)</div>';
-    } else {
-      h += '<div class="hint">입사일부터 1년 단위로 연차가 발생하고 초기화됩니다. (1년 미만 매월 1일 · 근속 n년 15일 + 2년마다 1일, 최대 25일)</div>';
-    }
-    h += '<div class="hint">남은 연차는 기간이 끝나면 소멸됩니다. 예외(이월·포상 등)는 직원별 조정으로 입력하세요.</div>' +
-      '<div style="height:12px"></div><button class="btn" id="polSave" type="button">기준 저장</button></div>';
+    // 연차 기준은 회계연도(1/1) 기준으로 고정 (선택 기능 없음)
+    h += '<div class="card"><h2>연차 기준: 회계연도 (1/1~12/31)</h2>' +
+      '<div class="hint">' + esc(p.fiscalFromYear) + '년 1월 1일부터 적용 (그 전까지는 입사일 기준)<br>' +
+      '입사 1년 미만: 입사일부터 매월 1일(최대 11일), 1/1에 리셋 안 함 · 1년 되는 해: 남은 기간 비율만큼(15일 × 남은 일수/365, 0.5일 단위 올림) · 그다음 해부터: 15일 + 2년마다 1일(최대 25일)</div>' +
+      '<div class="hint">남은 연차는 기간이 끝나면 소멸됩니다. 예외(이월·포상 등)는 직원별 조정으로 입력하세요.</div></div>';
 
     if (d.switchDate) {
       h += '<div class="card warn"><b>📌 ' + esc(d.switchDate) + '부터 회계연도 기준으로 바뀝니다</b>' +
@@ -746,16 +739,7 @@
   }
 
   $("adminBox").addEventListener("click", function (ev) {
-    var t = ev.target.closest("[data-basis],[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
-    if (t.dataset.basis) { admin.basis = t.dataset.basis; renderAdmin(); return; }
-    if (t.id === "polSave") {
-      var basis = admin.basis || admin.data.policy.basis;
-      var year = $("polYear") ? +$("polYear").value : admin.data.policy.fiscalFromYear;
-      var msg = basis === "FISCAL" ? year + "년 1월 1일부터 회계연도 기준으로 계산할까요?" : "입사일 기준으로 계산할까요?";
-      if (!confirm(msg)) return;
-      adminCall("adminSavePolicy", [{ basis: basis, fiscalFromYear: year }], "저장되었습니다.", function () { admin.basis = null; });
-      return;
-    }
+    var t = ev.target.closest("[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
     if (t.dataset.empEdit !== undefined) { admin.edit = t.dataset.empEdit; renderAdmin(); window.scrollTo(0, $("empEdit").offsetTop - 70); return; }
     if (t.dataset.empNew !== undefined) {
       admin.edit = "__new"; admin.prefill = { name: t.dataset.empNew, email: t.dataset.email || "" };

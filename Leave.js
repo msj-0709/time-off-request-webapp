@@ -6,7 +6,7 @@
  * 예전에는 '연차계산' 시트 수식 결과를 읽었지만, 이제 앱이 직접 계산합니다.
  * 관리자는 웹앱의 '관리' 탭에서 아래 내용을 설정합니다.
  *
- *  - 연차 기준: 입사일 기준 / 회계연도(1/1~12/31) 기준 + 회계연도 적용 시작 연도
+ *  - 연차 기준: 회계연도(1/1~12/31) 기준 고정 (2027년부터, 그 전은 입사일 기준)
  *  - 직원: 이름, 이메일, 입사일, 퇴사일   → '직원관리' 시트 (앱이 자동 생성)
  *  - 연차 조정: +/- 일수와 사유          → '연차조정' 시트 (앱이 자동 생성)
  *
@@ -36,18 +36,6 @@ const DEFAULT_LEAVE_POLICY = { basis: "FISCAL", fiscalFromYear: 2027 };
 /** 관리 화면 데이터 */
 function adminGetLeave(token) {
   const ctx = _requireAdmin_(token);
-  return _adminView_(ctx);
-}
-
-/** 연차 기준 저장 */
-function adminSavePolicy(token, p) {
-  const ctx = _requireAdmin_(token);
-  const basis = p && p.basis === "HIRE" ? "HIRE" : "FISCAL";
-  const year = Number(p && p.fiscalFromYear);
-  if (basis === "FISCAL" && !(year >= 2000 && year <= 2100)) throw new Error("회계연도 적용 시작 연도를 입력해 주세요.");
-  const policy = { basis, fiscalFromYear: basis === "FISCAL" ? year : (_leavePolicy_().fiscalFromYear || DEFAULT_LEAVE_POLICY.fiscalFromYear) };
-  PropertiesService.getScriptProperties().setProperty(LEAVE_POLICY_KEY, JSON.stringify(policy));
-  writeToLog(`Leave policy: ${JSON.stringify(policy)} by ${ctx.email}`);
   return _adminView_(ctx);
 }
 
@@ -220,12 +208,14 @@ function _myBalance_(email, name, rows, holidays) {
   }
 }
 
+/** 연차 기준: 회계연도(1/1) 기준으로 고정. 적용 시작 연도만 스크립트 속성(LEAVE_POLICY)으로 바꿀 수 있음 */
 function _leavePolicy_() {
+  let year = DEFAULT_LEAVE_POLICY.fiscalFromYear;
   try {
     const p = JSON.parse(PropertiesService.getScriptProperties().getProperty(LEAVE_POLICY_KEY) || "null");
-    if (p && (p.basis === "HIRE" || p.basis === "FISCAL")) return p;
+    if (p && Number(p.fiscalFromYear) >= 2000) year = Number(p.fiscalFromYear);
   } catch (e) {}
-  return Object.assign({}, DEFAULT_LEAVE_POLICY);
+  return { basis: "FISCAL", fiscalFromYear: year };
 }
 
 /** 직원·조정·기준 (10분 캐시, 관리자 수정 시 즉시 비움) */
