@@ -44,7 +44,7 @@ function _bootstrap_(ctx, manager, opts) {
 
   const inbox = dtos
     .filter(r => r.state === STATES.PENDING && r.id &&
-      (r.approver === ctx.email || ctx.isAdmin))
+      r.approver === ctx.email)   // 내가 승인자로 지정된 신청만
     .sort((a, b) => a.start.localeCompare(b.start));
 
   // 캘린더에서 지난 3개월까지 볼 수 있도록
@@ -200,7 +200,7 @@ function _decide_(token, id, state) {
     if (!row) throw new Error("해당 신청을 찾을 수 없습니다.");
 
     const approver = (Utils.extractEmail(row.승인자) || "").toLowerCase();
-    if (approver !== ctx.email && !ctx.isAdmin) {
+    if (approver !== ctx.email) {   // 지정된 승인자만 승인/반려 (관리자도 대신 못 함)
       throw new Error("이 신청의 승인자가 아닙니다.");
     }
 

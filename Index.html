@@ -45,6 +45,7 @@
     .btn.sm { display: inline-block; width: auto; padding: 8px 14px; min-height: 38px; font-size: 14px; }
     .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
     .estimate { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--primary-weak); color: var(--primary); font-size: 14px; }
+    .estimate.bad { background: #fdecec; color: var(--bad); font-weight: 600; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
     .stat b { display: block; font-size: 24px; } .stat span { font-size: 12px; color: var(--muted); }
     .stat.main b { color: var(--primary); }
@@ -377,8 +378,9 @@
       '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>' +
       (res.user.isAdmin ? '' : ' · <button class="linkbtn" id="diagBtn" type="button">권한 확인</button>');
     $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
-    $("inboxTab").classList.toggle("hidden", !res.user.isAdmin);   // 승인함은 관리자만
-    if (!res.user.isAdmin && ($("adminTab").classList.contains("on") || $("inboxTab").classList.contains("on"))) document.querySelector('nav button[data-tab="new"]').click();
+    var showInbox = res.user.isAdmin || res.inbox.length > 0;   // 승인함: 관리자 + 나에게 온 승인 요청이 있는 사람
+    $("inboxTab").classList.toggle("hidden", !showInbox);
+    if ((!res.user.isAdmin && $("adminTab").classList.contains("on")) || (!showInbox && $("inboxTab").classList.contains("on"))) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
 
     renderBalance();
@@ -532,16 +534,33 @@
     renderTeam();
   }
 
-  function updateEstimate() {
-    var s = $("start").value, e = $("end").value, el = $("estimate");
-    if (!s || !e) { el.textContent = "기간을 선택하면 사용 일수가 계산됩니다."; return; }
-    if (e < s) { el.textContent = "⚠️ 종료일이 시작일보다 빠릅니다."; return; }
+  // 신청 기간의 사용 일수와 신청 후 잔여 연차 (잔여 계산이 불가능하면 left = null)
+  function estimate() {
+    var s = $("start").value, e = $("end").value;
+    if (!s || !e) return { msg: "기간을 선택하면 사용 일수가 계산됩니다." };
+    if (e < s) return { msg: "⚠️ 종료일이 시작일보다 빠릅니다.", bad: true };
     var half = sel.type === "연차" && sel.sub.indexOf("반차") >= 0;
-    if (half && s !== e) { el.textContent = "⚠️ 반차는 하루만 신청할 수 있습니다."; return; }
-    var n = half ? 0.5 : workdays(s, e);
-    var txt = range(s, e) + " · 주말/공휴일 제외 " + n + "일";
-    if (sel.type === "연차" && data && data.balance) txt += " (신청 후 잔여 " + (data.balance.remaining - (data.pendingDays || 0) - n) + "일)";
-    el.textContent = txt;
+    if (half && s !== e) return { msg: "⚠️ 반차는 하루만 신청할 수 있습니다.", bad: true };
+    var n = half ? 0.5 : workdays(s, e), b = data && data.balance;
+    var r = { n: n, left: null, msg: range(s, e) + " · 주말/공휴일 제외 " + n + "일" };
+    if (sel.type !== "연차" || !b || b.hq === false || typeof b.remaining !== "number") return r;
+    if (b.periodEnd && s > b.periodEnd) { r.msg += "\n현재 연차 기간(~" + b.periodEnd + ") 이후라 다음 기간 연차에서 차감됩니다."; return r; }
+    var pending = data.pendingDays || 0;
+    r.left = Math.round((b.remaining - pending - n) * 10) / 10;
+    if (r.left < 0) {
+      r.bad = true;
+      r.msg += "\n⚠️ 잔여 연차가 " + (-r.left) + "일 부족합니다. (사용 가능 " + b.remaining + "일" + (pending ? ", 승인 대기 " + pending + "일" : "") + ")";
+    } else {
+      r.msg += " · 신청 후 잔여 " + r.left + "일" + (pending ? " (승인 대기 " + pending + "일 포함)" : "");
+    }
+    return r;
+  }
+
+  function updateEstimate() {
+    var r = estimate(), el = $("estimate");
+    el.textContent = r.msg;
+    el.style.whiteSpace = "pre-line";
+    el.classList.toggle("bad", !!r.bad);
   }
 
   function localStorageGet(k) { try { return localStorage.getItem("vac_" + k) || ""; } catch (e) { return ""; } }
@@ -583,7 +602,11 @@
     var f = { name: $("name").value, approver: $("approver").value, type: sel.type,
       sub: sel.type === "연차" ? sel.sub : "", start: $("start").value, end: $("end").value, reason: $("reason").value };
     if (!f.approver) return toast("승인자를 선택해 주세요.");
-    if (!confirm(range(f.start, f.end) + " " + f.type + (f.sub ? "(" + f.sub + ")" : "") + " 신청할까요?")) return;
+    var est = estimate();
+    var q = range(f.start, f.end) + " " + f.type + (f.sub ? "(" + f.sub + ")" : "") + " 신청할까요?";
+    if (est.left !== null && est.left < 0) q = "⚠️ 잔여 연차보다 " + (-est.left) + "일 많이 신청합니다.\n승인자가 확인 후 승인 여부를 결정합니다.\n\n" + q;
+    else if (est.left !== null) q += "\n(신청 후 잔여 " + est.left + "일)";
+    if (!confirm(q)) return;
     localStorageSet("approver", f.approver);
     call("submitRequest", [f], "✅ 신청되었습니다. 승인자에게 메일이 발송되었습니다.");
     $("start").value = ""; $("end").value = ""; $("reason").value = "";
