@@ -123,6 +123,15 @@
     .linkbtn { background: none; border: 0; color: var(--primary); font-size: 14px; padding: 10px 0; cursor: pointer; font-family: inherit; }
     header .who .linkbtn { font-size: 12px; padding: 2px 0 0; }
     .install summary { cursor: pointer; font-weight: 600; color: var(--text); }
+    .emp .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; margin-top: 8px; }
+    .emp .stats4 b { display: block; font-size: 17px; } .emp .stats4 span { font-size: 11px; color: var(--muted); }
+    .emp .stats4 .main b { color: var(--primary); }
+    .emp.retired { opacity: .55; }
+    .next { margin-top: 6px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--wait-weak); color: var(--wait); }
+    .adj { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; padding: 8px 0; border-top: 1px dashed var(--line); }
+    .adj .plus { color: var(--ok); font-weight: 700; } .adj .minus { color: var(--bad); font-weight: 700; }
+    .edit { border: 2px solid var(--primary); }
+    .warn { background: var(--wait-weak); }
   </style>
 </head>
 <body>
@@ -233,6 +242,11 @@
         </details>
       </div>
     </section>
+
+    <!-- 관리 (관리자만) -->
+    <section id="tab-admin" class="hidden">
+      <div id="adminBox"><div class="card"><div class="empty">불러오는 중…</div></div></div>
+    </section>
   </main>
 
   <nav id="nav" class="hidden">
@@ -240,6 +254,7 @@
     <button data-tab="mine"><span class="ic">📋</span>내 휴가</button>
     <button data-tab="inbox" id="inboxTab"><span class="ic">✅</span>승인함<span class="dot hidden" id="inboxDot"></span></button>
     <button data-tab="team"><span class="ic">📅</span>팀 일정</button>
+    <button data-tab="admin" id="adminTab" class="hidden"><span class="ic">⚙️</span>관리</button>
   </nav>
 
   <div class="toast" id="toast"></div>
@@ -253,6 +268,7 @@
   var data = null;
   var sel = { type: "연차", sub: "종일 연차" };
   var holidaySet = {};
+  var TABS = ["new", "mine", "inbox", "team", "admin"];
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -322,7 +338,7 @@
   }
 
   function showLogin() {
-    ["new", "mine", "inbox", "team"].forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
+    TABS.forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
     $("nav").classList.add("hidden");
     $("tab-login").classList.remove("hidden");
     $("who").innerHTML = "";
@@ -335,7 +351,7 @@
     $("nav").classList.remove("hidden");
     var on = document.querySelector("nav button.on");
     var tab = on ? on.dataset.tab : "new";
-    ["new", "mine", "inbox", "team"].forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== tab); });
+    TABS.forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== tab); });
   }
 
   // ---------- 날짜 ----------
@@ -357,8 +373,6 @@
 
   // ---------- 렌더 ----------
   function render(res) {
-    // 쓰기 작업 응답은 잔여 연차를 생략함 → 기존 값 유지
-    if (res.keepBalance && data && data.balance && res.balance === undefined) res.balance = data.balance;
     data = res;
     saveSnapshot(res);
     if (res.refresh) { res.refresh = false; setTimeout(function () { call("getBootstrap", [], null, { silent: true }); }, 300); }
@@ -368,6 +382,8 @@
     $("who").innerHTML = esc(res.user.name || "") + "<br>" + esc(res.user.email) +
       '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>';
     $("homeTip").classList.toggle("hidden", !!localStorageGet("tipDone"));
+    $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
+    if (!res.user.isAdmin && $("adminTab").classList.contains("on")) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
 
     renderBalance();
@@ -381,12 +397,14 @@
 
   function renderBalance() {
     var b = data.balance, c = $("balanceCard");
-    if (!b) { c.innerHTML = '<h2>내 연차</h2><div class="hint">연차계산 시트에서 이름을 찾을 수 없어 잔여 연차를 표시할 수 없습니다.</div>'; return; }
+    if (!b) { c.innerHTML = '<h2>내 연차</h2><div class="hint">직원 목록에 등록되어 있지 않아 잔여 연차를 표시할 수 없습니다. 관리자에게 등록을 요청해 주세요.</div>'; return; }
     c.innerHTML = '<h2>내 연차</h2><div class="stats">' +
       '<div class="stat main"><b>' + b.remaining + '</b><span>사용 가능</span></div>' +
       '<div class="stat"><b>' + b.used + '</b><span>사용</span></div>' +
       '<div class="stat"><b>' + b.granted + '</b><span>발생</span></div></div>' +
-      '<div class="hint">입사일 ' + esc(b.joinDate) + ' · 근속 ' + esc(b.tenure) +
+      '<div class="hint">' + esc(b.basisLabel || "") + (b.periodStart ? ' (' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ')' : '') +
+      '<br>발생 ' + esc(b.detail || "") + (b.adjust ? ' · 조정 ' + (b.adjust > 0 ? '+' : '') + b.adjust + '일' : '') +
+      '<br>입사일 ' + esc(b.joinDate) + ' · 근속 ' + esc(b.tenure) +
       (data.pendingDays ? ' · 승인 대기 ' + data.pendingDays + '일' : '') + '</div>';
   }
 
@@ -545,8 +563,9 @@
   document.querySelector("nav").addEventListener("click", function (ev) {
     var b = ev.target.closest("button"); if (!b) return;
     document.querySelectorAll("nav button").forEach(function (x) { x.classList.toggle("on", x === b); });
-    ["new", "mine", "inbox", "team"].forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab); });
+    TABS.forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab); });
     window.scrollTo(0, 0);
+    if (b.dataset.tab === "admin") loadAdmin();
   });
 
   $("typeChips").addEventListener("click", function (ev) {
@@ -623,6 +642,155 @@
       x0 = null;
     }, { passive: true });
   })();
+
+  // ---------- 관리 (관리자) ----------
+  var admin = { data: null, edit: null, basis: null };
+
+  function adminCall(fn, args, okMsg, after) {
+    run(fn, [getToken()].concat(args || []), function (res) {
+      admin.data = res; if (after) after(); renderAdmin(); if (okMsg) toast(okMsg);
+      // 내 연차 카드도 최신화
+      if (fn !== "adminGetLeave") call("getBootstrap", [], null, { silent: true });
+    }, null, { silent: fn === "adminGetLeave" && !!admin.data });
+  }
+  function loadAdmin() { adminCall("adminGetLeave"); }
+
+  function num(n) { return (n > 0 ? "+" : "") + n; }
+
+  function renderAdmin() {
+    var d = admin.data; if (!d) return;
+    var p = d.policy, basis = admin.basis || p.basis, h = "";
+
+    h += '<div class="card"><h2>연차 기준</h2><div class="chips" id="basisChips">' +
+      '<div class="chip' + (basis === "HIRE" ? " on" : "") + '" data-basis="HIRE">입사일 기준</div>' +
+      '<div class="chip' + (basis === "FISCAL" ? " on" : "") + '" data-basis="FISCAL">회계연도 기준 (1/1)</div></div>';
+    if (basis === "FISCAL") {
+      h += '<label for="polYear">회계연도 기준 적용 시작 연도</label><input id="polYear" type="number" inputmode="numeric" value="' + esc(p.fiscalFromYear) + '">' +
+        '<div class="hint">그 전 해까지는 입사일 기준, 시작 연도 1월 1일부터 매년 1/1에 연차가 새로 발생합니다.<br>' +
+        '입사한 해: 매월 1일 · 다음 해: 15일 × 입사한 해 재직일 비율(0.5일 단위 올림) + 남은 월차 · 그 후: 15일 + 2년마다 1일(최대 25일)</div>';
+    } else {
+      h += '<div class="hint">입사일부터 1년 단위로 연차가 발생하고 초기화됩니다. (1년 미만 매월 1일 · 근속 n년 15일 + 2년마다 1일, 최대 25일)</div>';
+    }
+    h += '<div class="hint">남은 연차는 기간이 끝나면 소멸됩니다. 예외(이월·포상 등)는 직원별 조정으로 입력하세요.</div>' +
+      '<div style="height:12px"></div><button class="btn" id="polSave" type="button">기준 저장</button></div>';
+
+    if (d.switchDate) {
+      h += '<div class="card warn"><b>📌 ' + esc(d.switchDate) + '부터 회계연도 기준으로 바뀝니다</b>' +
+        '<div class="hint">직원별 "전환 시 발생 예정"을 확인하세요. 지금 입사일 기준으로 남은 연차는 전환일에 소멸되므로, 정산해 줄 연차가 있으면 적용일을 ' +
+        esc(d.switchDate) + ' 이후로 하여 조정으로 넣으면 됩니다.</div></div>';
+    }
+
+    if (admin.edit) h += editCard();
+
+    if (d.unregistered && d.unregistered.length) {
+      h += '<div class="card"><h2>직원 목록에 없는 신청자</h2><div class="hint" style="margin-bottom:6px">휴가 신청 이력은 있지만 직원 목록에 없어 잔여 연차가 안 보이는 사람입니다.</div>' +
+        d.unregistered.map(function (u) {
+          return '<div class="adj"><span>' + esc(u.name) + ' <span class="hint">' + esc(u.email) + '</span></span>' +
+            '<button class="btn ghost sm" type="button" data-emp-new="' + esc(u.name) + '" data-email="' + esc(u.email) + '">등록</button></div>';
+        }).join("") + '</div>';
+    }
+
+    var list = d.employees.slice().sort(function (a, b) {
+      var ra = isRetired(a) ? 1 : 0, rb = isRetired(b) ? 1 : 0;
+      return ra - rb || String(a.joinDate).localeCompare(String(b.joinDate));
+    });
+    h += '<div class="card"><div class="top" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
+      '<h2 style="margin:0">직원 (' + list.length + ')</h2><button class="btn sm" type="button" data-emp-new="">+ 직원 추가</button></div>' +
+      (list.length ? list.map(empItem).join("") : '<div class="empty">등록된 직원이 없습니다.</div>') + '</div>';
+
+    $("adminBox").innerHTML = h;
+  }
+
+  function isRetired(e) { return e.leaveDate && e.leaveDate < admin.data.today; }
+
+  function empItem(e) {
+    var b = e.balance;
+    var s = '<div class="item emp' + (isRetired(e) ? " retired" : "") + '"><div class="top"><b>' + esc(e.name) +
+      (isRetired(e) ? ' <span class="badge s-CANCELLED">퇴사</span>' : '') + '</b>' +
+      '<button class="btn ghost sm" type="button" data-emp-edit="' + esc(e.name) + '">수정 · 조정</button></div>' +
+      '<div class="meta">입사 ' + esc(e.joinDate || "미입력") + (b ? ' · 근속 ' + esc(b.tenure) : '') + (e.email ? ' · ' + esc(e.email) : ' · <span style="color:var(--bad)">이메일 없음</span>') + '</div>';
+    if (b) {
+      s += '<div class="meta">' + esc(b.basisLabel) + ' ' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ' · ' + esc(b.detail) + '</div>' +
+        '<div class="stats4"><div><b>' + b.base + '</b><span>발생</span></div><div><b>' + (b.adjust ? num(b.adjust) : 0) + '</b><span>조정</span></div>' +
+        '<div><b>' + b.used + '</b><span>사용</span></div><div class="main"><b>' + b.remaining + '</b><span>잔여</span></div></div>';
+    }
+    if (e.next) s += '<div class="next">' + esc(admin.data.switchDate) + ' 전환 시 발생 예정 <b>' + e.next.granted + '일</b> (' + esc(e.next.detail) +
+      (e.next.adjust ? ', 조정 ' + num(e.next.adjust) : '') + ')</div>';
+    return s + '</div>';
+  }
+
+  function editCard() {
+    var d = admin.data, isNew = admin.edit === "__new";
+    var e = isNew ? (admin.prefill || {}) : d.employees.filter(function (x) { return x.name === admin.edit; })[0];
+    if (!e) { admin.edit = null; return ""; }
+    var h = '<div class="card edit" id="empEdit"><h2>' + (isNew ? "직원 추가" : esc(e.name) + " 수정") + '</h2>' +
+      '<label for="eName">이름</label><input id="eName" value="' + esc(e.name || "") + '" placeholder="휴가 신청 때 쓰는 이름과 같게">' +
+      '<label for="eEmail">회사 이메일</label><input id="eEmail" type="email" autocapitalize="off" value="' + esc(e.email || "") + '" placeholder="name@j2db.co.kr">' +
+      '<div class="row2"><div><label for="eJoin">입사일</label><input id="eJoin" type="date" value="' + esc(e.joinDate || "") + '"></div>' +
+      '<div><label for="eLeave">퇴사일 (선택)</label><input id="eLeave" type="date" value="' + esc(e.leaveDate || "") + '"></div></div>' +
+      '<label for="eMemo">메모 (선택)</label><input id="eMemo" value="' + esc(e.memo || "") + '">' +
+      '<div style="height:12px"></div><div class="actions" style="display:flex;gap:8px">' +
+      '<button class="btn ghost" type="button" id="eCancel">닫기</button><button class="btn" type="button" id="eSave">저장</button></div>';
+    if (!isNew) {
+      h += '<button class="linkbtn" type="button" id="eDelete" style="color:var(--bad)">직원 삭제</button>';
+      var b = e.balance;
+      h += '<h2 style="margin-top:18px">연차 조정' + (b ? ' <span class="hint">(' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ')</span>' : '') + '</h2>';
+      var adjs = (e.adjustments || []).concat(e.futureAdjustments || []);
+      h += adjs.length ? adjs.map(function (a) {
+        var future = b && a.date > b.periodEnd;
+        return '<div class="adj"><span><span class="' + (a.days > 0 ? "plus" : "minus") + '">' + num(a.days) + '일</span> ' + esc(a.reason) +
+          '<br><span class="hint">' + esc(a.date) + (future ? ' (다음 기간)' : '') + ' · ' + esc(a.by) + '</span></span>' +
+          '<button class="btn ghost sm" type="button" data-adj-del="' + esc(a.id) + '">삭제</button></div>';
+      }).join("") : '<div class="hint">조정 내역이 없습니다.</div>';
+      h += '<div class="row2" style="margin-top:6px"><div><label for="aDays">일수 (차감은 -)</label><input id="aDays" type="number" step="0.5" inputmode="decimal" placeholder="예: 2 / -1"></div>' +
+        '<div><label for="aDate">적용일</label><input id="aDate" type="date" value="' + esc(d.switchDate || d.today) + '"></div></div>' +
+        '<label for="aReason">사유</label><input id="aReason" placeholder="예: 2026년 미사용 연차 이월">' +
+        '<div class="hint">적용일이 속한 기간의 발생 연차에 더해집니다.</div>' +
+        '<div style="height:10px"></div><button class="btn ok" type="button" id="aAdd">조정 추가</button>';
+    }
+    return h + '</div>';
+  }
+
+  $("adminBox").addEventListener("click", function (ev) {
+    var t = ev.target.closest("[data-basis],[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
+    if (t.dataset.basis) { admin.basis = t.dataset.basis; renderAdmin(); return; }
+    if (t.id === "polSave") {
+      var basis = admin.basis || admin.data.policy.basis;
+      var year = $("polYear") ? +$("polYear").value : admin.data.policy.fiscalFromYear;
+      var msg = basis === "FISCAL" ? year + "년 1월 1일부터 회계연도 기준으로 계산할까요?" : "입사일 기준으로 계산할까요?";
+      if (!confirm(msg)) return;
+      adminCall("adminSavePolicy", [{ basis: basis, fiscalFromYear: year }], "저장되었습니다.", function () { admin.basis = null; });
+      return;
+    }
+    if (t.dataset.empEdit !== undefined) { admin.edit = t.dataset.empEdit; renderAdmin(); window.scrollTo(0, $("empEdit").offsetTop - 70); return; }
+    if (t.dataset.empNew !== undefined) {
+      admin.edit = "__new"; admin.prefill = { name: t.dataset.empNew, email: t.dataset.email || "" };
+      renderAdmin(); window.scrollTo(0, $("empEdit").offsetTop - 70); return;
+    }
+    if (t.id === "eCancel") { admin.edit = null; renderAdmin(); return; }
+    if (t.id === "eSave") {
+      var orig = admin.edit === "__new" ? "" : admin.edit;
+      var e = { origName: orig, name: $("eName").value, email: $("eEmail").value, joinDate: $("eJoin").value, leaveDate: $("eLeave").value, memo: $("eMemo").value };
+      adminCall("adminSaveEmployee", [e], "저장되었습니다.", function () { admin.edit = null; });
+      return;
+    }
+    if (t.id === "eDelete") {
+      if (!confirm(admin.edit + " 님을 직원 목록에서 삭제할까요? (휴가 신청 내역은 그대로 남습니다)")) return;
+      adminCall("adminDeleteEmployee", [admin.edit], "삭제되었습니다.", function () { admin.edit = null; });
+      return;
+    }
+    if (t.id === "aAdd") {
+      var a = { name: admin.edit, days: $("aDays").value, date: $("aDate").value, reason: $("aReason").value };
+      if (!a.days) return toast("일수를 입력해 주세요.");
+      if (!confirm(admin.edit + " 님 연차 " + num(+a.days) + "일 조정할까요?")) return;
+      adminCall("adminAddAdjustment", [a], "조정되었습니다.");
+      return;
+    }
+    if (t.dataset.adjDel) {
+      if (!confirm("이 조정 내역을 삭제할까요?")) return;
+      adminCall("adminDeleteAdjustment", [t.dataset.adjDel], "삭제되었습니다.");
+    }
+  });
 
   // ---------- 로그인 이벤트 ----------
   $("loginForm").addEventListener("submit", function (ev) {

@@ -28,7 +28,7 @@ function getBootstrap(token) {
  *
  * @param {object} ctx - {email, isAdmin}
  * @param {SheetManager} manager
- * @param {object} opts - skipBalance: 잔여 연차 조회 생략(클라이언트가 기존 값 유지), refresh: 클라이언트에 백그라운드 새로고침 요청
+ * @param {object} opts - refresh: 클라이언트에 백그라운드 새로고침 요청
  */
 function _bootstrap_(ctx, manager, opts) {
   const rows = manager.data;
@@ -63,8 +63,8 @@ function _bootstrap_(ctx, manager, opts) {
     approvers: _getApprovers_(rows, nameMap, ctx.email),
     leaveTypes: String(SETTINGS.LEAVE_TYPES || DEFAULT_LEAVE_TYPES).split(",").map(s => s.trim()).filter(Boolean),
     subTypes: LEAVE_SUB_TYPES,
-    balance: opts.skipBalance ? undefined : _getBalance_(myName),
-    keepBalance: !!opts.skipBalance,
+    // 잔여 연차는 메모리의 신청 데이터로 바로 계산 (Leave.js) → 추가 시트 읽기 없음 (직원·조정은 캐시)
+    balance: _myBalance_(ctx.email, myName, rows, holidays),
     refresh: !!opts.refresh,
     pendingDays,
     holidays: Object.keys(holidays),
@@ -146,8 +146,7 @@ function submitRequest(token, form) {
   }
   writeToLog(`App Submitted: ${name} ${_fmt_(start)}~${_fmt_(end)}`);
 
-  // 신청(대기)은 잔여 연차(승인 기준)에 영향 없음 → 연차계산 시트 재조회 생략
-  return _bootstrap_(ctx, manager, { skipBalance: true });
+  return _bootstrap_(ctx, manager, {});
 }
 
 /** 승인 (앱 내 승인함) */
@@ -185,9 +184,7 @@ function cancelRequest(token, id) {
   }
   writeToLog(`App Cancelled: ${row.요청자}`);
 
-  // 승인됐던 휴가를 취소하면 사용 연차가 줄어듦 → 캐시 비우고 클라이언트가 백그라운드로 다시 조회
-  if (wasApproved) _invalidateBalance_();
-  return _bootstrap_(ctx, manager, { skipBalance: true, refresh: wasApproved });
+  return _bootstrap_(ctx, manager, {});
 }
 
 // ========== Private ==========
@@ -215,15 +212,17 @@ function _decide_(token, id, state) {
   }
   writeToLog(`App ${state}: ${row.요청자}`);
 
-  // 승인되면 신청자의 사용 연차가 바뀜 → 잔여 연차 캐시 비움 (승인자 본인 잔여 연차는 그대로)
-  if (state === STATES.APPROVED) _invalidateBalance_();
-  return _bootstrap_(ctx, manager, { skipBalance: true });
+  return _bootstrap_(ctx, manager, {});
 }
 
 function _ctx_(token) {
   const email = _requireUser_(token);
-  const admins = String(SETTINGS.ADMIN_EMAILS || "")
+  let admins = String(SETTINGS.ADMIN_EMAILS || "")
     .split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+  // ADMIN_EMAILS 를 아직 정하지 않았으면 앱을 배포한 계정(스크립트 소유자)을 관리자로
+  if (admins.length === 0) {
+    try { admins = [String(Session.getEffectiveUser().getEmail() || "").toLowerCase()].filter(Boolean); } catch (e) {}
+  }
   return {
     email,
     isAdmin: !!email && admins.indexOf(email) >= 0
@@ -339,54 +338,7 @@ function _getApprovers_(rows, nameMap, myEmail) {
     .map(e => ({ email: e, label: nameMap[e] ? `${nameMap[e]} (${e})` : e }));
 }
 
-const BALANCE_CACHE_KEY = "balances_v1";
-const BALANCE_CACHE_SEC = 600;      // 10분 (승인/취소 시 즉시 비움)
 const HOLIDAY_CACHE_SEC = 21600;    // 6시간
-
-/** 연차계산 시트에서 잔여 연차 읽기 (시트 수식 결과를 그대로 사용, 전 직원 표를 캐시) */
-function _getBalance_(name) {
-  if (!name) return null;
-  const table = _balanceTable_();
-  return table[name] || null;
-}
-
-function _balanceTable_() {
-  const cache = CacheService.getScriptCache();
-  const cached = _json_(cache.get(BALANCE_CACHE_KEY));
-  if (cached) return cached;
-
-  const table = {};
-  try {
-    const sh = getSheet_(CONFIG.SHEETS.BALANCE);
-    if (!sh) return table;
-    const values = sh.getDataRange().getValues();
-    const hi = values.findIndex(r => r.some(v => String(v).trim() === "이름"));
-    if (hi < 0) return table;
-
-    const h = values[hi].map(v => String(v).trim());
-    const col = k => h.indexOf(k);
-    const num = v => (typeof v === "number" ? v : Number(v) || 0);
-    values.slice(hi + 1).forEach(r => {
-      const name = String(r[col("이름")] || "").trim();
-      if (!name) return;
-      table[name] = {
-        joinDate: _fmt_(r[col("입사일")]),
-        tenure: String(r[col("근속년월일수")] || ""),
-        granted: num(r[col("발생연차")]),
-        used: num(r[col("사용연차")]),
-        remaining: num(r[col("사용가능연차")])
-      };
-    });
-    cache.put(BALANCE_CACHE_KEY, JSON.stringify(table), BALANCE_CACHE_SEC);
-  } catch (e) {
-    Logger.log(`⚠️ 잔여연차 조회 실패: ${e.message}`);
-  }
-  return table;
-}
-
-function _invalidateBalance_() {
-  try { CacheService.getScriptCache().remove(BALANCE_CACHE_KEY); } catch (e) {}
-}
 
 /** 데이터 시트의 공휴일 (E열 날짜, F열 이름) → { 'yyyy-MM-dd': '공휴일명' } */
 function _getHolidays_() {
