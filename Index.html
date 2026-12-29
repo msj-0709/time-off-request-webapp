@@ -374,7 +374,8 @@
 
     showApp();
     $("who").innerHTML = esc(res.user.name || "") + "<br>" + esc(res.user.email) +
-      '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>';
+      '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>' +
+      (res.user.isAdmin ? '' : ' · <button class="linkbtn" id="diagBtn" type="button">권한 확인</button>');
     $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
     if (!res.user.isAdmin && $("adminTab").classList.contains("on")) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
@@ -810,6 +811,20 @@
   document.addEventListener("click", function (ev) {
     if (ev.target.id === "logoutBtn" && confirm("로그아웃할까요?")) {
       var t = getToken(); setToken(""); localStorageDel("snap"); run("logout", [t], function () {}, null, { silent: true }); showLogin();
+    }
+    if (ev.target.id === "diagBtn") {
+      run("diagnoseAdmin", [getToken()], function (d) {
+        var lines = ["로그인 이메일: " + d.email,
+          "__Settings 시트: " + (d.sheetFound ? "있음" : "없음"),
+          "ADMIN_EMAILS 행: " + (d.rowFound ? "있음" + (d.keyExact === false ? " (키 이름에 공백/대소문자 차이)" : "") : "없음"),
+          "등록된 관리자 수: " + d.count + "명",
+          "내 이메일 포함: " + (d.listed ? "예" : "아니오") + (d.nearest && d.nearest.length ? " (비슷한 값: " + d.nearest.join(", ") + ")" : ""),
+          "앱이 쓰던 설정에 포함: " + (d.cachedListed ? "예" : "아니오")];
+        if (d.error) lines.push("오류: " + d.error);
+        if (d.listed) lines.push("", "설정을 새로 읽었습니다. 확인을 누르면 다시 불러옵니다.");
+        alert(lines.join("\n"));
+        if (d.listed) call("getBootstrap");
+      });
     }
     if (ev.target.id === "logoutAllBtn" && confirm("모든 기기(홈 화면 아이콘 포함)에서 로그아웃할까요?")) {
       var t2 = getToken(); setToken(""); localStorageDel("snap");

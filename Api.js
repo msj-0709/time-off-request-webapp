@@ -376,3 +376,37 @@ function _parseDate_(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
+
+/**
+ * 관리자 권한 진단 (앱 상단 '권한 확인')
+ * 설정 캐시를 비우고 __Settings 시트를 직접 읽어 결과를 알려줌. 다른 관리자 이메일은 노출하지 않음
+ */
+function diagnoseAdmin(token) {
+  const email = _requireUser_(token);
+  try { CacheService.getScriptCache().remove("settings_v3"); } catch (e) {}
+
+  const out = { email, version: "diag-1", sheetFound: false, rowFound: false, valueKind: "", count: 0, listed: false, cachedListed: false };
+  out.cachedListed = String(SETTINGS.ADMIN_EMAILS || "").toLowerCase().split(/[\s,;]+/).indexOf(email) >= 0;
+  try {
+    const sh = getSheet_(CONFIG.SHEETS.SETTINGS);
+    out.sheetFound = !!sh;
+    if (sh) {
+      const values = sh.getDataRange().getValues();
+      const row = values.find(r => String(r[0] || "").trim().toUpperCase() === "ADMIN_EMAILS");
+      if (row) {
+        out.rowFound = true;
+        out.keyExact = String(row[0]) === "ADMIN_EMAILS";
+        const v = row[1];
+        out.valueKind = v instanceof Date ? "date" : typeof v;
+        const list = row.slice(1).map(x => String(x == null ? "" : x)).join(",")
+          .toLowerCase().split(/[\s,;]+/).map(s => s.trim()).filter(s => s.indexOf("@") > 0);
+        out.count = list.length;
+        out.listed = list.indexOf(email) >= 0;
+        if (!out.listed) out.nearest = list.filter(s => s.split("@")[0] === email.split("@")[0]);
+      }
+    }
+  } catch (e) {
+    out.error = e.message;
+  }
+  return out;
+}
