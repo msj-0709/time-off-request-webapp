@@ -45,6 +45,10 @@
     .btn.sm { display: inline-block; width: auto; padding: 8px 14px; min-height: 38px; font-size: 14px; }
     .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
     .estimate { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--primary-weak); color: var(--primary); font-size: 14px; }
+    .result { margin-top: 6px; font-size: 13px; color: var(--muted); }
+    .denyBox { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: #1f2937; font-size: 13px; }
+    .newPill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
+    .estimate.bad { background: #fdecec; color: var(--bad); font-weight: 600; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
     .stat b { display: block; font-size: 24px; } .stat span { font-size: 12px; color: var(--muted); }
     .stat.main b { color: var(--primary); }
@@ -126,6 +130,11 @@
     .emp .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; margin-top: 8px; }
     .emp .stats4 b { display: block; font-size: 17px; } .emp .stats4 span { font-size: 11px; color: var(--muted); }
     .emp .stats4 .main b { color: var(--primary); }
+    .hqsw { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+    .hqsw .tr { position: relative; width: 40px; height: 24px; border-radius: 12px; background: #c9ced6; transition: background .15s; flex: none; }
+    .hqsw .tr::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+    .hqsw.on { color: var(--primary); } .hqsw.on .tr { background: var(--primary); } .hqsw.on .tr::after { left: 19px; }
+    .emp.offhq { opacity: .75; }
     .emp.retired { opacity: .55; }
     .next { margin-top: 6px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--wait-weak); color: var(--wait); }
     .adj { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; padding: 8px 0; border-top: 1px dashed var(--line); }
@@ -245,7 +254,7 @@
 
   <nav id="nav" class="hidden">
     <button data-tab="new" class="on"><span class="ic">✏️</span>신청</button>
-    <button data-tab="mine"><span class="ic">📋</span>내 휴가</button>
+    <button data-tab="mine" id="mineTab"><span class="ic">📋</span>내 휴가<span class="dot hidden" id="mineDot"></span></button>
     <button data-tab="inbox" id="inboxTab"><span class="ic">✅</span>승인함<span class="dot hidden" id="inboxDot"></span></button>
     <button data-tab="team"><span class="ic">📅</span>팀 일정</button>
     <button data-tab="admin" id="adminTab" class="hidden"><span class="ic">⚙️</span>관리</button>
@@ -322,10 +331,10 @@
   }
 
   // 화면을 먼저 바꾸고(즉시 반영) 서버 처리는 백그라운드로. 실패하면 서버 데이터로 되돌림
-  function optimistic(fn, id, mutate, okMsg) {
+  function optimistic(fn, id, mutate, okMsg, extra) {
     if (data) { try { mutate(data); render(data); } catch (e) {} }
     toast(okMsg);
-    call(fn, [id], null, { silent: true, fail: function (msg) {
+    call(fn, [id].concat(extra || []), null, { silent: true, fail: function (msg) {
       toast("⚠️ " + msg);
       call("getBootstrap", [], null, { silent: true });
     } });
@@ -377,9 +386,13 @@
       '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>' +
       (res.user.isAdmin ? '' : ' · <button class="linkbtn" id="diagBtn" type="button">권한 확인</button>');
     $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
-    $("inboxTab").classList.toggle("hidden", !res.user.isAdmin);   // 승인함은 관리자만
-    if (!res.user.isAdmin && ($("adminTab").classList.contains("on") || $("inboxTab").classList.contains("on"))) document.querySelector('nav button[data-tab="new"]').click();
+    var showInbox = res.user.isAdmin || res.inbox.length > 0;   // 승인함: 관리자 + 나에게 온 승인 요청이 있는 사람
+    $("inboxTab").classList.toggle("hidden", !showInbox);
+    if ((!res.user.isAdmin && $("adminTab").classList.contains("on")) || (!showInbox && $("inboxTab").classList.contains("on"))) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
+
+    markResults(res);
+    if (!jobsPinged) { jobsPinged = true; try { google.script.run.withFailureHandler(function () {}).runDailyJobs(getToken()); } catch (e) {} }
 
     renderBalance();
     renderApprovers();
@@ -388,6 +401,23 @@
     renderInbox();
     renderTeam();
     updateEstimate();
+  }
+
+  var jobsPinged = false, resultToasted = false;
+  // 승인/반려 결과가 새로 나왔으면 '내 휴가' 탭에 빨간 점 + 한 번 알림
+  function markResults(res) {
+    var seen = localStorageGet("seenDecided");
+    var latest = "", fresh = 0;
+    (res.mine || []).forEach(function (r) {
+      if ((r.state === "APPROVED" || r.state === "DENIED") && r.decidedAt) {
+        if (r.decidedAt > latest) latest = r.decidedAt;
+        if (seen && r.decidedAt > seen) fresh++;
+      }
+    });
+    if (!seen) { localStorageSet("seenDecided", latest || "0"); fresh = 0; }   // 처음엔 기준만 저장
+    var dot = $("mineDot"); dot.textContent = fresh; dot.classList.toggle("hidden", !fresh);
+    if (fresh && !resultToasted) { resultToasted = true; toast("📋 휴가 신청 결과가 " + fresh + "건 나왔습니다. '내 휴가'에서 확인하세요."); }
+    res.__latestDecided = latest;
   }
 
   function renderBalance() {
@@ -432,9 +462,16 @@
   function renderMine() {
     var list = data.mine;
     if (!list.length) { $("mineList").innerHTML = '<h2>내 휴가</h2><div class="empty">신청 내역이 없습니다.</div>'; return; }
+    var seen = localStorageGet("seenDecided") || "";
     $("mineList").innerHTML = '<h2>내 휴가 (' + list.length + ')</h2>' + list.map(function (r) {
       var canCancel = r.id && (r.state === "PENDING" || (r.state === "APPROVED" && r.start > data.today));
-      var act = canCancel ? '<div class="actions"><button class="btn ghost sm" data-cancel="' + esc(r.id) + '">신청 취소</button></div>' : '';
+      var act = "";
+      if ((r.state === "APPROVED" || r.state === "DENIED") && (r.actorName || r.decidedAt)) {
+        act += '<div class="result">' + (r.state === "APPROVED" ? "✅ 승인" : "❌ 반려") + (r.actorName ? ' · ' + esc(r.actorName) : '') +
+          (r.decidedAt ? ' · ' + esc(r.decidedAt) : '') + (r.decidedAt && r.decidedAt > seen && seen ? '<span class="newPill">NEW</span>' : '') + '</div>';
+      }
+      if (r.state === "DENIED" && r.denyReason) act += '<div class="denyBox"><b>반려 사유</b> ' + esc(r.denyReason) + '</div>';
+      if (canCancel) act += '<div class="actions"><button class="btn ghost sm" data-cancel="' + esc(r.id) + '">신청 취소</button></div>';
       return item(r, act, false);
     }).join("");
   }
@@ -532,16 +569,45 @@
     renderTeam();
   }
 
-  function updateEstimate() {
-    var s = $("start").value, e = $("end").value, el = $("estimate");
-    if (!s || !e) { el.textContent = "기간을 선택하면 사용 일수가 계산됩니다."; return; }
-    if (e < s) { el.textContent = "⚠️ 종료일이 시작일보다 빠릅니다."; return; }
+  // 신청 기간의 사용 일수와 신청 후 잔여 연차 (잔여 계산이 불가능하면 left = null)
+  function estimate() {
+    var s = $("start").value, e = $("end").value;
+    var bb = data && data.balance;
+    if (!s || !e) {
+      if (sel.type === "연차" && bb && bb.hq !== false && typeof bb.remaining === "number" && bb.remaining - (data.pendingDays || 0) <= 0)
+        return { msg: "⛔ 남은 연차가 없어 이번 기간(~" + bb.periodEnd + ") 연차는 신청할 수 없습니다.\n경조휴가·병가·공가·기타는 신청할 수 있습니다.", bad: true };
+      return { msg: "기간을 선택하면 사용 일수가 계산됩니다." };
+    }
+    if (e < s) return { msg: "⚠️ 종료일이 시작일보다 빠릅니다.", bad: true };
     var half = sel.type === "연차" && sel.sub.indexOf("반차") >= 0;
-    if (half && s !== e) { el.textContent = "⚠️ 반차는 하루만 신청할 수 있습니다."; return; }
-    var n = half ? 0.5 : workdays(s, e);
-    var txt = range(s, e) + " · 주말/공휴일 제외 " + n + "일";
-    if (sel.type === "연차" && data && data.balance) txt += " (신청 후 잔여 " + (data.balance.remaining - (data.pendingDays || 0) - n) + "일)";
-    el.textContent = txt;
+    if (half && s !== e) return { msg: "⚠️ 반차는 하루만 신청할 수 있습니다.", bad: true };
+    var n = half ? 0.5 : workdays(s, e), b = data && data.balance;
+    var r = { n: n, left: null, msg: range(s, e) + " · 주말/공휴일 제외 " + n + "일" };
+    if (sel.type !== "연차" || !b || b.hq === false || typeof b.remaining !== "number") return r;
+    if (b.periodEnd && s > b.periodEnd) { r.msg += "\n현재 연차 기간(~" + b.periodEnd + ") 이후라 다음 기간 연차에서 차감됩니다."; return r; }
+    var pending = data.pendingDays || 0;
+    r.left = Math.round((b.remaining - pending - n) * 10) / 10;
+    r.available = Math.round((b.remaining - pending) * 10) / 10;
+    if (r.available <= 0) {
+      r.bad = true; r.block = true;
+      r.msg += "\n⛔ 남은 연차가 없어 연차는 신청할 수 없습니다. (사용 가능 " + b.remaining + "일" + (pending ? ", 승인 대기 " + pending + "일" : "") + ")\n경조휴가·병가·공가·기타는 신청할 수 있습니다.";
+    } else if (r.left < 0) {
+      r.bad = true;
+      r.msg += "\n⚠️ 잔여 연차가 " + (-r.left) + "일 부족합니다. (사용 가능 " + b.remaining + "일" + (pending ? ", 승인 대기 " + pending + "일" : "") + ")";
+    } else {
+      r.msg += " · 신청 후 잔여 " + r.left + "일" + (pending ? " (승인 대기 " + pending + "일 포함)" : "");
+    }
+    return r;
+  }
+
+  function updateEstimate() {
+    var r = estimate(), el = $("estimate");
+    var st = $("start").value, en = $("end").value, same = {};
+    if (st && en && en >= st) (data && data.team || []).forEach(function (x) { if (!x.mine && x.start <= en && x.end >= st) same[x.name] = 1; });
+    var names = Object.keys(same);
+    el.textContent = r.msg + (names.length ? "\n👥 같은 기간 휴가: " + names.join(", ") : "");
+    el.style.whiteSpace = "pre-line";
+    el.classList.toggle("bad", !!r.bad);
   }
 
   function localStorageGet(k) { try { return localStorage.getItem("vac_" + k) || ""; } catch (e) { return ""; } }
@@ -563,6 +629,10 @@
     TABS.forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab); });
     window.scrollTo(0, 0);
     if (b.dataset.tab === "admin") loadAdmin();
+    if (b.dataset.tab === "mine" && data && data.__latestDecided) {
+      // NEW 표시는 이번 화면까지 유지하고, 다음부터는 안 보이게
+      setTimeout(function () { localStorageSet("seenDecided", data.__latestDecided); $("mineDot").classList.add("hidden"); }, 1500);
+    }
   });
 
   $("typeChips").addEventListener("click", function (ev) {
@@ -583,7 +653,12 @@
     var f = { name: $("name").value, approver: $("approver").value, type: sel.type,
       sub: sel.type === "연차" ? sel.sub : "", start: $("start").value, end: $("end").value, reason: $("reason").value };
     if (!f.approver) return toast("승인자를 선택해 주세요.");
-    if (!confirm(range(f.start, f.end) + " " + f.type + (f.sub ? "(" + f.sub + ")" : "") + " 신청할까요?")) return;
+    var est = estimate();
+    if (est.block) return alert(est.msg);
+    var q = range(f.start, f.end) + " " + f.type + (f.sub ? "(" + f.sub + ")" : "") + " 신청할까요?";
+    if (est.left !== null && est.left < 0) q = "⚠️ 잔여 연차보다 " + (-est.left) + "일 많이 신청합니다.\n승인자가 확인 후 승인 여부를 결정합니다.\n\n" + q;
+    else if (est.left !== null) q += "\n(신청 후 잔여 " + est.left + "일)";
+    if (!confirm(q)) return;
     localStorageSet("approver", f.approver);
     call("submitRequest", [f], "✅ 신청되었습니다. 승인자에게 메일이 발송되었습니다.");
     $("start").value = ""; $("end").value = ""; $("reason").value = "";
@@ -599,13 +674,15 @@
         if (r) d.team.forEach(function (x) { if (x.name === r.name && x.start === r.start && x.end === r.end) x.state = "APPROVED"; });
       }, "승인되었습니다.");
     }
-    if (t.dataset.deny && confirm("반려할까요?")) {
+    if (t.dataset.deny) {
+      var reasonText = prompt("반려 사유를 입력해 주세요. (신청자에게 전달됩니다, 비워도 됩니다)", "");
+      if (reasonText === null) return;
       var dn = t.dataset.deny;
       optimistic("denyRequest", dn, function (d) {
         var r = d.inbox.filter(function (x) { return x.id === dn; })[0];
         d.inbox = d.inbox.filter(function (x) { return x.id !== dn; });
         if (r) d.team = d.team.filter(function (x) { return !(x.name === r.name && x.start === r.start && x.end === r.end); });
-      }, "반려되었습니다.");
+      }, "반려되었습니다.", [reasonText]);
     }
     if (t.dataset.cancel && confirm("이 신청을 취소할까요?")) {
       var c = t.dataset.cancel;
@@ -670,6 +747,15 @@
         esc(d.switchDate) + ' 이후로 하여 조정으로 넣으면 됩니다.</div></div>';
     }
 
+    h += '<div class="card"><h2>보고서 · 알림</h2>' +
+      '<div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn sm" type="button" id="repDown">📥 연차 현황 엑셀 받기</button>' +
+      '<button class="btn ghost sm" type="button" id="repMail">✉️ 내 메일로 받기</button></div>' +
+      '<div class="hint" style="margin-top:10px">자동 알림 (앱이 열릴 때 하루 한 번, 오전 9시 이후)<br>' +
+      '· 승인 대기 3일 넘은 신청 → 승인자에게 다시 알림 (3일 간격)<br>' +
+      '· 매년 7월 1일(1차)·10월 1일(2차) → 남은 연차가 있는 본사 직원에게 사용 안내 메일 (발송 기록: 연차촉진기록 시트)</div>' +
+      '<div style="height:8px"></div><button class="btn ghost sm" type="button" id="promoNow">🌴 남은 연차 안내 메일 지금 보내기</button></div>';
+
     if (admin.edit) h += editCard();
 
     if (d.unregistered && d.unregistered.length) {
@@ -695,11 +781,12 @@
 
   function empItem(e) {
     var b = e.balance;
-    var s = '<div class="item emp' + (isRetired(e) ? " retired" : "") + '"><div class="top"><b>' + esc(e.name) +
+    var on = e.hq !== false;
+    var s = '<div class="item emp' + (isRetired(e) ? " retired" : "") + (on ? "" : " offhq") + '"><div class="top"><b>' + esc(e.name) +
       (isRetired(e) ? ' <span class="badge s-CANCELLED">퇴사</span>' : '') + '</b>' +
       '<button class="btn ghost sm" type="button" data-emp-edit="' + esc(e.name) + '">수정 · 조정</button></div>' +
+      '<button class="hqsw' + (on ? " on" : "") + '" type="button" data-hq="' + esc(e.name) + '" aria-pressed="' + on + '"><span class="tr"></span>' + (on ? "본사 근무 (연차 관리)" : "본사 외 근무") + '</button>' +
       '<div class="meta">입사 ' + esc(e.joinDate || "미입력") + (b ? ' · 근속 ' + esc(b.tenure) : '') + (e.email ? ' · ' + esc(e.email) : ' · <span style="color:var(--bad)">이메일 없음</span>') + '</div>';
-    if (e.hq === false) s += '<div class="meta">본사 외 근무 · 앱에서 연차 관리 안 함</div>';
     if (b) {
       s += '<div class="meta">' + esc(b.basisLabel) + ' ' + esc(b.periodStart) + ' ~ ' + esc(b.periodEnd) + ' · ' + esc(b.detail) + '</div>' +
         '<div class="stats4"><div><b>' + b.base + '</b><span>발생</span></div><div><b>' + (b.adjust ? num(b.adjust) : 0) + '</b><span>조정</span></div>' +
@@ -720,7 +807,6 @@
       '<div class="row2"><div><label for="eJoin">입사일</label><input id="eJoin" type="date" value="' + esc(e.joinDate || "") + '"></div>' +
       '<div><label for="eLeave">퇴사일 (선택)</label><input id="eLeave" type="date" value="' + esc(e.leaveDate || "") + '"></div></div>' +
       '<label for="eMemo">메모 (선택)</label><input id="eMemo" value="' + esc(e.memo || "") + '">' +
-      '<label class="chk" style="display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:600"><input id="eHq" type="checkbox" style="width:20px;height:20px"' + (e.hq === false ? '' : ' checked') + '> 본사 근무자 (앱에서 연차 관리)</label>' +
       '<div style="height:12px"></div><div class="actions" style="display:flex;gap:8px">' +
       '<button class="btn ghost" type="button" id="eCancel">닫기</button><button class="btn" type="button" id="eSave">저장</button></div>';
     if (!isNew) {
@@ -744,8 +830,44 @@
     return h + '</div>';
   }
 
+  function downloadReport() {
+    var d = admin.data, q = function (v) { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var head = ["이름", "이메일", "본사근무", "입사일", "퇴사일", "근속", "기준", "기간 시작", "기간 끝", "기본 발생", "조정", "총 발생", "사용", "잔여",
+      d.switchDate ? d.switchDate + " 발생 예정" : "다음 기간 발생 예정"];
+    var lines = [head.map(q).join(",")];
+    d.employees.forEach(function (e) {
+      var b = e.balance || {};
+      lines.push([e.name, e.email, e.hq === false ? "N" : "Y", e.joinDate, e.leaveDate, b.tenure, b.basisLabel, b.periodStart, b.periodEnd,
+        b.base, b.adjust, b.granted, b.used, b.remaining, e.next ? e.next.granted : ""].map(q).join(","));
+    });
+    var blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "연차현황_" + d.today + ".csv";
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast("내려받기를 시작했습니다. 안 되면 '내 메일로 받기'를 눌러 주세요.");
+  }
+
   $("adminBox").addEventListener("click", function (ev) {
-    var t = ev.target.closest("[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
+    var t = ev.target.closest("[data-hq],[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
+    if (t.dataset.hq !== undefined) {
+      var nm = t.dataset.hq, emp = admin.data.employees.filter(function (x) { return x.name === nm; })[0];
+      if (!emp) return;
+      var next = emp.hq === false;   // 지금 본사 외 → 본사로
+      emp.hq = next; if (!next) { emp.balance = null; emp.next = null; }
+      renderAdmin();   // 바로 바뀐 모습 보여주고 서버 저장
+      adminCall("adminSetHq", [nm, next], next ? nm + " 님: 본사 근무" : nm + " 님: 본사 외 근무");
+      return;
+    }
+    if (t.id === "repDown") { downloadReport(); return; }
+    if (t.id === "repMail") {
+      run("adminEmailReport", [getToken()], function (r) { toast("✉️ " + r.to + " 으로 보냈습니다."); });
+      return;
+    }
+    if (t.id === "promoNow") {
+      if (!confirm("남은 연차가 있는 본사 직원(입사 1년 이상)에게 사용 안내 메일을 지금 보낼까요?")) return;
+      run("adminSendPromo", [getToken()], function (r) { alert(r.sent ? r.sent + "명에게 보냈습니다.\n" + r.names.join(", ") : "보낼 대상이 없습니다."); });
+      return;
+    }
     if (t.dataset.empEdit !== undefined) { admin.edit = t.dataset.empEdit; renderAdmin(); window.scrollTo(0, $("empEdit").offsetTop - 70); return; }
     if (t.dataset.empNew !== undefined) {
       admin.edit = "__new"; admin.prefill = { name: t.dataset.empNew, email: t.dataset.email || "" };
@@ -754,7 +876,7 @@
     if (t.id === "eCancel") { admin.edit = null; renderAdmin(); return; }
     if (t.id === "eSave") {
       var orig = admin.edit === "__new" ? "" : admin.edit;
-      var e = { origName: orig, name: $("eName").value, email: $("eEmail").value, joinDate: $("eJoin").value, leaveDate: $("eLeave").value, memo: $("eMemo").value, hq: $("eHq").checked };
+      var e = { origName: orig, name: $("eName").value, email: $("eEmail").value, joinDate: $("eJoin").value, leaveDate: $("eLeave").value, memo: $("eMemo").value };
       adminCall("adminSaveEmployee", [e], "저장되었습니다.", function () { admin.edit = null; });
       return;
     }

@@ -40,11 +40,12 @@ function _bootstrap_(ctx, manager, opts) {
 
   const mine = dtos
     .filter(r => r.email === ctx.email)
+    .map(r => Object.assign(r, { actorName: r.actor ? (nameMap[String(r.actor).toLowerCase()] || r.actor) : "" }))
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
 
   const inbox = dtos
     .filter(r => r.state === STATES.PENDING && r.id &&
-      (r.approver === ctx.email || ctx.isAdmin))
+      r.approver === ctx.email)   // 내가 승인자로 지정된 신청만
     .sort((a, b) => a.start.localeCompare(b.start));
 
   // 캘린더에서 지난 3개월까지 볼 수 있도록
@@ -125,6 +126,9 @@ function submitRequest(token, form) {
       throw new Error(`이미 같은 기간에 신청한 휴가가 있습니다 (${_fmt_(overlap.휴가시작일자)} ~ ${_fmt_(overlap.휴가종료일자)}).`);
     }
 
+    // 남은 연차가 없으면 일반 연차는 신청 불가 (경조휴가·병가·공가·기타는 항상 가능)
+    if (type === "연차") _checkLeaveAvailable_(ctx, name, manager.data, s);
+
     const row = manager.appendRequest({
       이메일주소: ctx.email,
       요청자: name,
@@ -155,8 +159,8 @@ function approveRequest(token, id) {
 }
 
 /** 반려 (앱 내 승인함) */
-function denyRequest(token, id) {
-  return _decide_(token, id, STATES.DENIED);
+function denyRequest(token, id, reason) {
+  return _decide_(token, id, STATES.DENIED, reason);
 }
 
 /**
@@ -189,7 +193,25 @@ function cancelRequest(token, id) {
 
 // ========== Private ==========
 
-function _decide_(token, id, state) {
+/** 연차 신청 가능 여부: 현재 연차 기간 안의 신청인데 (잔여 - 승인 대기) ≤ 0 이면 거절 */
+function _checkLeaveAvailable_(ctx, name, rows, start) {
+  const holidays = _getHolidays_();
+  const myName = _emailNameMap_(rows)[ctx.email] || name;
+  const b = _myBalance_(ctx.email, myName, rows, holidays);
+  if (!b || b.hq === false || typeof b.remaining !== "number") return;   // 연차 관리 대상이 아니면 검사 안 함
+  if (b.periodEnd && start > b.periodEnd) return;                        // 다음 기간 신청은 검사 안 함
+  const pending = rows
+    .filter(r => String(r.이메일주소 || "").toLowerCase() === ctx.email && r.state === STATES.PENDING && String(r.휴가구분 || "").trim() === "연차")
+    .map(r => _toDto_(r, holidays))
+    .reduce((sum, r) => sum + (r.days || 0), 0);
+  const available = Math.round((b.remaining - pending) * 10) / 10;
+  if (available <= 0) {
+    throw new Error(`남은 연차가 없어 연차를 신청할 수 없습니다. (사용 가능 ${b.remaining}일` +
+      (pending ? `, 승인 대기 ${pending}일` : "") + `)\n경조휴가·병가·공가·기타는 신청할 수 있습니다.`);
+  }
+}
+
+function _decide_(token, id, state, reason) {
   const ctx = _ctx_(token);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -200,12 +222,12 @@ function _decide_(token, id, state) {
     if (!row) throw new Error("해당 신청을 찾을 수 없습니다.");
 
     const approver = (Utils.extractEmail(row.승인자) || "").toLowerCase();
-    if (approver !== ctx.email && !ctx.isAdmin) {
+    if (approver !== ctx.email) {   // 지정된 승인자만 승인/반려 (관리자도 대신 못 함)
       throw new Error("이 신청의 승인자가 아닙니다.");
     }
 
     if (state === STATES.APPROVED) manager.approve(id, ctx.email);
-    else manager.deny(id, ctx.email);
+    else manager.deny(id, ctx.email, reason);
     SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
@@ -246,6 +268,8 @@ function _toDto_(r, holidays) {
     state: String(r.state || ""),
     actor: String(r.actor || ""),
     reason: String(r.휴가사유 || ""),
+    decidedAt: r.처리일시 instanceof Date ? Utilities.formatDate(r.처리일시, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm") : "",
+    denyReason: String(r.반려사유 || ""),
     createdAt: r.타임스탬프 instanceof Date
       ? Utilities.formatDate(r.타임스탬프, CONFIG.TIMEZONE, "yyyy-MM-dd HH:mm") : "",
     days: _leaveDays_(start, end, sub, holidays)

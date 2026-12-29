@@ -65,7 +65,9 @@ function adminSaveEmployee(token, e) {
     const dup = findRow(name);
     const at = orig ? findRow(orig) : -1;
     if (dup > 0 && dup !== at) throw new Error(`'${name}' 직원이 이미 있습니다.`);
-    const row = [name, email, join, leave || "", String(e.memo || "").trim(), e.hq === false ? "N" : "Y"];
+    // 본사 근무 여부는 목록의 스위치로 바꿈. 여기서는 값이 오면 반영, 안 오면 기존 값 유지 (신규는 Y)
+    const hqVal = e.hq === false ? "N" : e.hq === true ? "Y" : (at > 0 && String(values[at][5] || "").trim()) || "Y";
+    const row = [name, email, join, leave || "", String(e.memo || "").trim(), hqVal];
     if (String(values[0][5] || "").trim() !== EMP_HEADERS[5]) sh.getRange(1, 6).setValue(EMP_HEADERS[5]).setFontWeight("bold");
     if (at > 0) sh.getRange(at + 1, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
@@ -81,6 +83,27 @@ function adminSaveEmployee(token, e) {
   }
   _invalidateLeaveMaster_();
   writeToLog(`Employee saved: ${name} by ${ctx.email}`);
+  return _adminView_(ctx);
+}
+
+/** 본사 근무 여부만 바로 변경 (관리 탭 목록의 스위치) */
+function adminSetHq(token, name, hq) {
+  const ctx = _requireAdmin_(token);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = _empSheet_(null);
+    const values = sh.getDataRange().getValues();
+    const i = values.findIndex((r, k) => k > 0 && String(r[0]).trim() === String(name || "").trim());
+    if (i < 1) throw new Error("직원을 찾을 수 없습니다.");
+    if (String(values[0][5] || "").trim() !== EMP_HEADERS[5]) sh.getRange(1, 6).setValue(EMP_HEADERS[5]).setFontWeight("bold");
+    sh.getRange(i + 1, 6).setValue(hq === false ? "N" : "Y");
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  _invalidateLeaveMaster_();
+  writeToLog(`Employee HQ ${hq === false ? "N" : "Y"}: ${name} by ${ctx.email}`);
   return _adminView_(ctx);
 }
 
