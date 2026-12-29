@@ -537,7 +537,12 @@
   // 신청 기간의 사용 일수와 신청 후 잔여 연차 (잔여 계산이 불가능하면 left = null)
   function estimate() {
     var s = $("start").value, e = $("end").value;
-    if (!s || !e) return { msg: "기간을 선택하면 사용 일수가 계산됩니다." };
+    var bb = data && data.balance;
+    if (!s || !e) {
+      if (sel.type === "연차" && bb && bb.hq !== false && typeof bb.remaining === "number" && bb.remaining - (data.pendingDays || 0) <= 0)
+        return { msg: "⛔ 남은 연차가 없어 이번 기간(~" + bb.periodEnd + ") 연차는 신청할 수 없습니다.\n경조휴가·병가·공가·기타는 신청할 수 있습니다.", bad: true };
+      return { msg: "기간을 선택하면 사용 일수가 계산됩니다." };
+    }
     if (e < s) return { msg: "⚠️ 종료일이 시작일보다 빠릅니다.", bad: true };
     var half = sel.type === "연차" && sel.sub.indexOf("반차") >= 0;
     if (half && s !== e) return { msg: "⚠️ 반차는 하루만 신청할 수 있습니다.", bad: true };
@@ -547,7 +552,11 @@
     if (b.periodEnd && s > b.periodEnd) { r.msg += "\n현재 연차 기간(~" + b.periodEnd + ") 이후라 다음 기간 연차에서 차감됩니다."; return r; }
     var pending = data.pendingDays || 0;
     r.left = Math.round((b.remaining - pending - n) * 10) / 10;
-    if (r.left < 0) {
+    r.available = Math.round((b.remaining - pending) * 10) / 10;
+    if (r.available <= 0) {
+      r.bad = true; r.block = true;
+      r.msg += "\n⛔ 남은 연차가 없어 연차는 신청할 수 없습니다. (사용 가능 " + b.remaining + "일" + (pending ? ", 승인 대기 " + pending + "일" : "") + ")\n경조휴가·병가·공가·기타는 신청할 수 있습니다.";
+    } else if (r.left < 0) {
       r.bad = true;
       r.msg += "\n⚠️ 잔여 연차가 " + (-r.left) + "일 부족합니다. (사용 가능 " + b.remaining + "일" + (pending ? ", 승인 대기 " + pending + "일" : "") + ")";
     } else {
@@ -603,6 +612,7 @@
       sub: sel.type === "연차" ? sel.sub : "", start: $("start").value, end: $("end").value, reason: $("reason").value };
     if (!f.approver) return toast("승인자를 선택해 주세요.");
     var est = estimate();
+    if (est.block) return alert(est.msg);
     var q = range(f.start, f.end) + " " + f.type + (f.sub ? "(" + f.sub + ")" : "") + " 신청할까요?";
     if (est.left !== null && est.left < 0) q = "⚠️ 잔여 연차보다 " + (-est.left) + "일 많이 신청합니다.\n승인자가 확인 후 승인 여부를 결정합니다.\n\n" + q;
     else if (est.left !== null) q += "\n(신청 후 잔여 " + est.left + "일)";
