@@ -217,8 +217,9 @@ function _decide_(token, id, state) {
 
 function _ctx_(token) {
   const email = _requireUser_(token);
+  // 쉼표·세미콜론·공백·줄바꿈 어느 것으로 구분해도 인식
   let admins = String(SETTINGS.ADMIN_EMAILS || "")
-    .split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    .split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
   // ADMIN_EMAILS 를 아직 정하지 않았으면 앱을 배포한 계정(스크립트 소유자)을 관리자로
   if (admins.length === 0) {
     try { admins = [String(Session.getEffectiveUser().getEmail() || "").toLowerCase()].filter(Boolean); } catch (e) {}

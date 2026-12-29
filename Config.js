@@ -75,7 +75,7 @@ const SETTINGS_CACHE_SEC = 600;
  */
 function loadSettings() {
   try {
-    const cached = CacheService.getScriptCache().get("settings_v1");
+    const cached = CacheService.getScriptCache().get("settings_v2");
     if (cached) return JSON.parse(cached);
   } catch (e) {
     Logger.log(`설정 캐시 읽기 실패: ${e.message}`);
@@ -94,7 +94,9 @@ function loadSettings() {
     const data = sheet.getDataRange().getValues();
 
     data.slice(1).forEach(row => {
-      if (row[0]) settings[row[0]] = row[1];
+      // 키 앞뒤 공백은 무시 (예: 'ADMIN_EMAILS ' 도 인식)
+      const key = String(row[0] || "").trim();
+      if (key) settings[key] = row[1];
     });
 
     if (Object.keys(settings).length === 0) {
@@ -103,7 +105,7 @@ function loadSettings() {
       Logger.log(`✅ [loadSettings] ${Object.keys(settings).length}개 설정값 로드 완료`);
       try {
         const json = JSON.stringify(settings);
-        if (json.length < 90000) CacheService.getScriptCache().put("settings_v1", json, SETTINGS_CACHE_SEC);
+        if (json.length < 90000) CacheService.getScriptCache().put("settings_v2", json, SETTINGS_CACHE_SEC);
       } catch (e) {
         Logger.log(`설정 캐시 저장 실패: ${e.message}`);
       }
