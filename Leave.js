@@ -7,7 +7,8 @@
  * 관리자는 웹앱의 '관리' 탭에서 아래 내용을 설정합니다.
  *
  *  - 연차 기준: 회계연도(1/1~12/31) 기준 고정 (2027년부터, 그 전은 입사일 기준)
- *  - 직원: 이름, 이메일, 입사일, 퇴사일   → '직원관리' 시트 (앱이 자동 생성)
+ *  - 직원: 이름, 이메일, 입사일, 퇴사일, 본사근무(Y/N, 빈칸=Y)   → '직원관리' 시트 (앱이 자동 생성)
+ *    본사 근무자만 앱에서 연차를 계산·표시함
  *  - 연차 조정: +/- 일수와 사유          → '연차조정' 시트 (앱이 자동 생성)
  *
  * [계산 규칙]
@@ -25,7 +26,7 @@
 
 const EMP_SHEET = "직원관리";
 const ADJ_SHEET = "연차조정";
-const EMP_HEADERS = ["이름", "이메일", "입사일", "퇴사일", "메모"];
+const EMP_HEADERS = ["이름", "이메일", "입사일", "퇴사일", "메모", "본사근무"];
 const ADJ_HEADERS = ["id", "적용일", "이름", "일수", "사유", "등록자", "등록일시"];
 const LEAVE_POLICY_KEY = "LEAVE_POLICY";
 const LEAVE_MASTER_CACHE = "leave_master_v1";
@@ -41,7 +42,7 @@ function adminGetLeave(token) {
 
 /**
  * 직원 추가/수정
- * @param {object} e {origName?, name, email, joinDate, leaveDate, memo}
+ * @param {object} e {origName?, name, email, joinDate, leaveDate, memo, hq}
  */
 function adminSaveEmployee(token, e) {
   const ctx = _requireAdmin_(token);
@@ -64,7 +65,8 @@ function adminSaveEmployee(token, e) {
     const dup = findRow(name);
     const at = orig ? findRow(orig) : -1;
     if (dup > 0 && dup !== at) throw new Error(`'${name}' 직원이 이미 있습니다.`);
-    const row = [name, email, join, leave || "", String(e.memo || "").trim()];
+    const row = [name, email, join, leave || "", String(e.memo || "").trim(), e.hq === false ? "N" : "Y"];
+    if (String(values[0][5] || "").trim() !== EMP_HEADERS[5]) sh.getRange(1, 6).setValue(EMP_HEADERS[5]).setFontWeight("bold");
     if (at > 0) sh.getRange(at + 1, 1, 1, row.length).setValues([row]);
     else sh.appendRow(row);
     // 이름을 바꾼 경우 조정 내역의 이름도 함께 변경
@@ -165,6 +167,7 @@ function _adminView_(ctx) {
   const showNext = switchDate && switchDate > today;
 
   const employees = master.employees.map(emp => {
+    if (emp.hq === false) return Object.assign({}, emp, { balance: null, adjustments: [], futureAdjustments: [] });
     const b = _calcBalance_(emp, rows, holidays, master, today);
     const out = Object.assign({}, emp, { balance: b });
     if (showNext) out.next = _calcBalance_(emp, rows, holidays, master, switchDate);
@@ -201,6 +204,7 @@ function _myBalance_(email, name, rows, holidays) {
     const master = _leaveMaster_(rows);
     const emp = master.employees.find(e => e.email && e.email === email) ||
       master.employees.find(e => e.name === name);
+    if (emp && emp.hq === false) return { hq: false };
     return emp ? _calcBalance_(emp, rows, holidays, master, _fmt_(new Date())) : null;
   } catch (e) {
     Logger.log(`⚠️ 잔여연차 계산 실패: ${e.message}`);
@@ -233,7 +237,8 @@ function _leaveMaster_(rows) {
       email: String(r[1] || "").trim().toLowerCase(),
       joinDate: _fmt_(r[2] instanceof Date ? r[2] : _parseDate_(String(r[2] || "").trim())),
       leaveDate: _fmt_(r[3] instanceof Date ? r[3] : _parseDate_(String(r[3] || "").trim())),
-      memo: String(r[4] || "")
+      memo: String(r[4] || ""),
+      hq: !/^(n|no|x|false|0|아니오|아니요|미해당)$/i.test(String(r[5] == null ? "" : r[5]).trim())
     });
   });
 
@@ -289,7 +294,7 @@ function _empSheet_(rows) {
         const cn = h.indexOf("이름"), cj = h.indexOf("입사일");
         v.slice(hi + 1).forEach(r => {
           const n = String(r[cn] || "").trim();
-          if (n) seed.push([n, emailByName[n] || "", r[cj] instanceof Date ? r[cj] : "", "", ""]);
+          if (n) seed.push([n, emailByName[n] || "", r[cj] instanceof Date ? r[cj] : "", "", "", "Y"]);
         });
       }
     }
