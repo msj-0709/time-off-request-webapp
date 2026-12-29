@@ -165,12 +165,6 @@
 
     <!-- 신청 -->
     <section id="tab-new" class="hidden">
-      <div class="card tip hidden" id="homeTip">
-        <b>📱 홈 화면에 추가해 두세요</b>
-        <div class="hint">지금 추가하면 아이콘으로 열 때 로그인 없이 바로 열립니다.<br>
-          아이폰: Safari 하단 공유(□↑) → "홈 화면에 추가"<br>안드로이드: Chrome ⋮ → "홈 화면에 추가"</div>
-        <button class="linkbtn" id="tipClose" type="button">닫기</button>
-      </div>
       <div class="card" id="balanceCard"></div>
       <form class="card" id="form" autocomplete="off">
         <label for="name">이름</label>
@@ -381,7 +375,6 @@
     showApp();
     $("who").innerHTML = esc(res.user.name || "") + "<br>" + esc(res.user.email) +
       '<br><button class="linkbtn" id="logoutBtn" type="button">로그아웃</button>';
-    $("homeTip").classList.toggle("hidden", !!localStorageGet("tipDone"));
     $("adminTab").classList.toggle("hidden", !res.user.isAdmin);
     if (!res.user.isAdmin && $("adminTab").classList.contains("on")) document.querySelector('nav button[data-tab="new"]').click();
     if (!$("name").value) $("name").value = res.user.name || "";
@@ -667,7 +660,7 @@
     if (basis === "FISCAL") {
       h += '<label for="polYear">회계연도 기준 적용 시작 연도</label><input id="polYear" type="number" inputmode="numeric" value="' + esc(p.fiscalFromYear) + '">' +
         '<div class="hint">그 전 해까지는 입사일 기준, 시작 연도 1월 1일부터 매년 1/1에 연차가 새로 발생합니다.<br>' +
-        '입사한 해: 매월 1일 · 다음 해: 15일 × 입사한 해 재직일 비율(0.5일 단위 올림) + 남은 월차 · 그 후: 15일 + 2년마다 1일(최대 25일)</div>';
+        '입사 1년 미만: 입사일부터 매월 1일(최대 11일), 1/1에 리셋 안 함 · 1년 되는 해: 남은 기간 비율만큼(15일 × 남은 일수/365, 0.5일 단위 올림) · 그다음 해부터: 15일 + 2년마다 1일(최대 25일)</div>';
     } else {
       h += '<div class="hint">입사일부터 1년 단위로 연차가 발생하고 초기화됩니다. (1년 미만 매월 1일 · 근속 n년 15일 + 2년마다 1일, 최대 25일)</div>';
     }
@@ -822,7 +815,6 @@
       var t2 = getToken(); setToken(""); localStorageDel("snap");
       run("logoutAllDevices", [t2], function () { toast("모든 기기에서 로그아웃되었습니다."); }); showLogin();
     }
-    if (ev.target.id === "tipClose") { localStorageSet("tipDone", "1"); $("homeTip").classList.add("hidden"); }
   });
 
   // 시작: 주소(?t=, 홈 화면 아이콘) 토큰 → 기기 저장소 토큰 순으로 사용
