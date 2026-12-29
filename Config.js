@@ -68,10 +68,10 @@ function getSheet_(name) {
 }
 
 /** 설정 캐시 유지 시간(초). __Settings 시트 수정은 최대 이 시간 뒤 반영 */
-const SETTINGS_CACHE_SEC = 600;
+const SETTINGS_CACHE_SEC = 60;
 
 /**
- * __Settings 시트에서 설정값 로드 (10분 캐시)
+ * __Settings 시트에서 설정값 로드 (1분 캐시)
  */
 function loadSettings() {
   try {
