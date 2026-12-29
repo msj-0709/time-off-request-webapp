@@ -778,17 +778,16 @@
   function yearUsageAdminCard() {
     var u = admin.usage; if (!u) return "";
     var list = u.list.slice().sort(function (a, b) { return b.annual - a.annual || a.name.localeCompare(b.name); });
-    var tot = { annual: 0, halfCount: 0, otherTotal: 0 };
-    list.forEach(function (x) { tot.annual += x.annual; tot.halfCount += x.halfCount; tot.otherTotal += x.otherTotal; });
+    var tot = { annual: 0, fullDays: 0, halfCount: 0 };
+    list.forEach(function (x) { tot.annual += x.annual; tot.fullDays += x.fullDays; tot.halfCount += x.halfCount; });
     return '<div class="card"><div class="wk-head"><button class="cal-nav" type="button" data-yu="-1" aria-label="이전 해">‹</button>' +
       '<div class="wk-title">' + u.year + '년 휴가 사용 현황</div><button class="cal-nav" type="button" data-yu="1" aria-label="다음 해">›</button></div>' +
-      '<table class="ytab"><tr><th>이름</th><th>연차(일)</th><th>반차(회)</th><th>그 밖의 휴가</th></tr>' +
+      '<table class="ytab"><tr><th>이름</th><th>연차(일)</th><th>종일(일)</th><th>반차(회)</th></tr>' +
       list.map(function (x) {
-        return '<tr><td>' + esc(x.name) + (x.hq ? '' : ' <span class="hint">본사 외</span>') + '</td><td><b>' + x.annual + '</b></td><td>' + x.halfCount + '</td>' +
-          '<td style="font-size:12px">' + (x.otherTotal ? esc(otherText(x.other)) : '-') + '</td></tr>';
+        return '<tr><td>' + esc(x.name) + (x.hq ? '' : ' <span class="hint">본사 외</span>') + '</td><td><b>' + x.annual + '</b></td><td>' + x.fullDays + '</td><td>' + x.halfCount + '</td></tr>';
       }).join("") +
-      '<tr class="tot"><td>합계</td><td>' + (Math.round(tot.annual * 10) / 10) + '</td><td>' + tot.halfCount + '</td><td>' + (tot.otherTotal ? tot.otherTotal + '일' : '-') + '</td></tr></table>' +
-      '<div class="hint" style="margin-top:6px">승인된 휴가 기준 · 1/1~12/31 · 연차 = 종일 일수 + 반차 × 0.5 (주말·공휴일 제외)</div></div>';
+      '<tr class="tot"><td>합계</td><td>' + (Math.round(tot.annual * 10) / 10) + '</td><td>' + tot.fullDays + '</td><td>' + tot.halfCount + '</td></tr></table>' +
+      '<div class="hint" style="margin-top:6px">승인된 휴가 기준 · 1/1~12/31 · 연차 = 종일 일수 + 반차 × 0.5 (주말·공휴일 제외) · 경조휴가·병가·공가·기타는 제외</div></div>';
   }
 
   function weeklyAdminCard() {
