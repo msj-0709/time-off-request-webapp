@@ -842,7 +842,9 @@
 
     var list = d.employees.slice().sort(function (a, b) {
       var ra = (isRetired(a) ? 2 : 0) + (a.hq === false ? 1 : 0), rb = (isRetired(b) ? 2 : 0) + (b.hq === false ? 1 : 0);
-      return ra - rb || String(a.joinDate).localeCompare(String(b.joinDate));
+      var ga = a.balance ? a.balance.granted : -1, gb = b.balance ? b.balance.granted : -1;
+      // 재직·본사 → 본사 외 → 퇴사 순, 그 안에서는 발생 연차가 많은 순 (같으면 입사일 빠른 순)
+      return ra - rb || gb - ga || String(a.joinDate).localeCompare(String(b.joinDate));
     });
     h += '<div class="card"><div class="top" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">' +
       '<h2 style="margin:0">직원 (' + list.length + ')</h2><button class="btn sm" type="button" data-emp-new="">+ 직원 추가</button></div>' +
