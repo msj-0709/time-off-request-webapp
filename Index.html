@@ -48,6 +48,16 @@
     .result { margin-top: 6px; font-size: 13px; color: var(--muted); }
     .denyBox { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: #1f2937; font-size: 13px; }
     .newPill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
+    .wk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .wk-title { font-weight: 700; font-size: 16px; text-align: center; flex: 1; }
+    .wk-sub { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; word-break: break-all; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 16px; background: var(--gray-weak); font-size: 13px; margin: 0 6px 6px 0; }
+    .pill button { border: 0; background: none; font-size: 15px; line-height: 1; padding: 0 0 0 2px; color: var(--muted); cursor: pointer; }
+    .wk-sec { font-size: 15px; font-weight: 700; margin: 18px 0 2px; }
+    .wk-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .wk-ta { min-height: 130px; font-size: 15px; line-height: 1.5; }
+    .wk-banner { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-top: 10px; }
+    .wk-banner.ok { background: #e6f4ea; color: #137333; } .wk-banner.warn { background: #fef7e0; color: #b06000; } .wk-banner.bad { background: #fdecec; color: var(--bad); }
     .estimate.bad { background: #fdecec; color: var(--bad); font-weight: 600; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
     .stat b { display: block; font-size: 24px; } .stat span { font-size: 12px; color: var(--muted); }
@@ -220,6 +230,11 @@
       <div class="card" id="inboxList"></div>
     </section>
 
+    <!-- 주간보고 -->
+    <section id="tab-weekly" class="hidden">
+      <div id="weeklyBox"><div class="card"><div class="empty">불러오는 중…</div></div></div>
+    </section>
+
     <!-- 팀 일정 -->
     <section id="tab-team" class="hidden">
       <div class="card cal-card">
@@ -253,10 +268,11 @@
   </main>
 
   <nav id="nav" class="hidden">
-    <button data-tab="new" class="on"><span class="ic">✏️</span>신청</button>
+    <button data-tab="new" class="on"><span class="ic">✏️</span>연차신청</button>
     <button data-tab="mine" id="mineTab"><span class="ic">📋</span>내 휴가<span class="dot hidden" id="mineDot"></span></button>
     <button data-tab="inbox" id="inboxTab"><span class="ic">✅</span>승인함<span class="dot hidden" id="inboxDot"></span></button>
     <button data-tab="team"><span class="ic">📅</span>팀 일정</button>
+    <button data-tab="weekly" id="weeklyTab"><span class="ic">📝</span>주간보고</button>
     <button data-tab="admin" id="adminTab" class="hidden"><span class="ic">⚙️</span>관리</button>
   </nav>
 
@@ -271,7 +287,7 @@
   var data = null;
   var sel = { type: "연차", sub: "종일 연차" };
   var holidaySet = {};
-  var TABS = ["new", "mine", "inbox", "team", "admin"];
+  var TABS = ["new", "mine", "inbox", "team", "weekly", "admin"];
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -629,6 +645,7 @@
     TABS.forEach(function (t) { $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab); });
     window.scrollTo(0, 0);
     if (b.dataset.tab === "admin") loadAdmin();
+    if (b.dataset.tab === "weekly") loadWeekly();
     if (b.dataset.tab === "mine" && data && data.__latestDecided) {
       // NEW 표시는 이번 화면까지 유지하고, 다음부터는 안 보이게
       setTimeout(function () { localStorageSet("seenDecided", data.__latestDecided); $("mineDot").classList.add("hidden"); }, 1500);
@@ -727,7 +744,21 @@
       if (fn !== "adminGetLeave") call("getBootstrap", [], null, { silent: true });
     }, null, { silent: fn === "adminGetLeave" && !!admin.data });
   }
-  function loadAdmin() { adminCall("adminGetLeave"); }
+  function loadAdmin() {
+    adminCall("adminGetLeave");
+    run("adminWeeklyGet", [getToken()], function (w) { admin.weekly = w; renderAdmin(); }, function () {}, { silent: true });
+  }
+
+  function weeklyAdminCard() {
+    var w = admin.weekly; if (!w) return "";
+    var done = w.status.filter(function (x) { return x.sentAt; }).length;
+    return '<div class="card"><h2>주간업무보고</h2>' +
+      '<label for="wkTo">받는 사람 (고정, 쉼표로 구분)</label><input id="wkTo" autocapitalize="off" value="' + esc(w.to) + '" placeholder="a@j2db.co.kr, b@j2db.co.kr">' +
+      '<div style="height:8px"></div><button class="btn ghost sm" type="button" id="wkToSave">받는 사람 저장</button>' +
+      '<div class="hint" style="margin-top:8px">보내는 계정: ' + (w.sender === "self" ? "✅ 직원 본인 Gmail" : "앱 계정 (보낸 사람 이름·회신 주소는 작성자) · 직원 본인 Gmail 발송은 관리자 설정 후 사용") + '</div>' +
+      '<div class="wk-sec">' + dot(w.friday) + ' (금) 제출 현황 ' + done + '/' + w.status.length + '</div>' +
+      w.status.map(function (x) { return '<div class="adj"><span>' + esc(x.name) + '</span><span class="hint">' + (x.sentAt ? '✅ ' + esc(x.sentAt) : '<span style="color:var(--bad)">미제출</span>') + '</span></div>'; }).join("") + '</div>';
+  }
 
   function num(n) { return (n > 0 ? "+" : "") + n; }
 
@@ -756,6 +787,7 @@
       '· 매년 7월 1일(1차)·10월 1일(2차) → 남은 연차가 있는 본사 직원에게 사용 안내 메일 (발송 기록: 연차촉진기록 시트)</div>' +
       '<div style="height:8px"></div><button class="btn ghost sm" type="button" id="promoNow">🌴 남은 연차 안내 메일 지금 보내기</button></div>';
 
+    h += weeklyAdminCard();
     if (admin.edit) h += editCard();
 
     if (d.unregistered && d.unregistered.length) {
@@ -830,6 +862,142 @@
     return h + '</div>';
   }
 
+  // ---------- 주간업무보고 ----------
+  var wk = { data: null, friday: "", cc: [], dirty: false };
+  var WK_FIELDS = ["thisWork", "thisEtc", "nextWork", "nextEtc"];
+
+  function wkLocalKey(f) { return "wk_" + (data && data.user ? data.user.email : "") + "_" + f; }
+  function loadWeekly(friday) {
+    run("weeklyGet", [getToken(), friday || wk.friday || ""], function (d) { renderWeekly(d); }, null, { silent: !!wk.data });
+  }
+  function dot(s) { return s.slice(0, 4) + "." + s.slice(5, 7) + "." + s.slice(8, 10); }
+  function wkCurrent() {
+    var o = { friday: wk.friday, cc: wk.cc.slice() };
+    WK_FIELDS.forEach(function (k) { o[k] = $("wk_" + k) ? $("wk_" + k).value : ""; });
+    return o;
+  }
+  function wkSaveLocal() {
+    try { localStorageSet(wkLocalKey(wk.friday), JSON.stringify(wkCurrent())); } catch (e) {}
+  }
+
+  function renderWeekly(d) {
+    wk.data = d; wk.friday = d.friday;
+    var r = d.report || {}, local = null;
+    try { local = JSON.parse(localStorageGet(wkLocalKey(d.friday)) || "null"); } catch (e) {}
+    var sent = r.status === "SENT";
+    // 기기에 저장된 작성 중 내용이 서버 내용보다 우선 (발송 후에는 서버 내용)
+    var v = {};
+    WK_FIELDS.forEach(function (k) { v[k] = local && !sent ? local[k] : (r[k] || ""); });
+    wk.cc = local && !sent && local.cc ? local.cc : (d.cc || []);
+    // 새로 쓰는 주: 기타 사항에 내 휴가 자동 채우기
+    if (!r.status && !local) {
+      if (d.leaves.thisWeek.length) v.thisEtc = d.leaves.thisWeek.join("\n");
+      if (d.leaves.nextWeek.length) v.nextEtc = d.leaves.nextWeek.join("\n");
+    }
+    var deadline = d.friday + "T18:00";
+    var nowStr = d.today + "T" + new Date().toTimeString().slice(0, 5);
+    var banner = sent ? '<div class="wk-banner ok">✅ ' + esc(r.sentAt) + ' 발송 완료 · 고친 뒤 다시 보낼 수 있습니다.</div>'
+      : (d.today === d.friday ? (nowStr < deadline ? '<div class="wk-banner warn">⏰ 오늘(금) 18:00까지 보내야 합니다.</div>' : '<div class="wk-banner bad">⚠️ 마감(금 18:00)이 지났습니다. 지금 보내 주세요.</div>')
+        : (d.today > d.friday ? '<div class="wk-banner bad">⚠️ 아직 보내지 않은 지난 주 보고입니다.</div>' : ''));
+    var md = function (x) { return (+x.slice(5, 7)) + "/" + (+x.slice(8, 10)); };
+
+    var h = '<div class="card"><div class="wk-head"><button class="cal-nav" type="button" data-wk-week="-7" aria-label="이전 주">‹</button>' +
+      '<div><div class="wk-title">' + dot(d.friday) + ' (금) 주간보고</div><div class="wk-sub">' + esc(d.subject) + '</div></div>' +
+      '<button class="cal-nav" type="button" data-wk-week="7" aria-label="다음 주">›</button></div>' + banner +
+      '<div class="hint" style="margin-top:10px">작성자 <b>' + esc(d.author) + '</b> · 금주 ' + md(d.thisRange[0]) + '~' + md(d.thisRange[1]) + ' · 차주 ' + md(d.nextRange[0]) + '~' + md(d.nextRange[1]) + '</div>' +
+      '<label>받는 사람</label><div>' + (d.to.length ? d.to.map(function (t) { return '<span class="pill">' + esc(t.name || t.email) + '</span>'; }).join("") : '<span class="hint" style="color:var(--bad)">관리자가 받는 사람을 아직 지정하지 않았습니다.</span>') + '</div>' +
+      '<label>참조</label><div id="wkCc">' + wk.cc.map(function (c, i) { return '<span class="pill">' + esc(c) + '<button type="button" data-wk-ccdel="' + i + '" aria-label="삭제">×</button></span>'; }).join("") +
+      '<span class="pill" style="background:none;padding:0"><button class="btn ghost sm" type="button" id="wkCcAdd" style="min-height:32px;padding:4px 12px">＋ 추가</button></span></div>' +
+      '<div class="hint">본인은 자동으로 참조됩니다.' + (d.sender === "self" ? ' 내 Gmail로 발송됩니다.' : '') + '</div></div>';
+
+    h += '<div class="card"><div class="hint">한 줄에 한 항목씩 쓰세요. 세부 항목은 줄 앞에 <b>-</b> 를 붙이면 들여쓰기 됩니다. (※ 로 시작하면 일반 문장)</div>' +
+      '<div class="wk-sec">금주 실적 (' + md(d.thisRange[0]) + '~' + md(d.thisRange[1]) + ')</div>' +
+      (d.prevPlan && (d.prevPlan.work || d.prevPlan.etc) ? '<div class="wk-tools"><button class="btn ghost sm" type="button" id="wkPrev">↩︎ 지난주 차주 계획 불러오기</button></div>' : '') +
+      '<label for="wk_thisWork">업무 사항</label><textarea class="wk-ta" id="wk_thisWork" placeholder="예)\n수협 리눅스 커널 패치 작업 대응 (8/5)\n- 작업 시간: 14:00 ~ 18:00\n- 대상: 개발/테스트/DR 서버">' + esc(v.thisWork) + '</textarea>' +
+      '<label for="wk_thisEtc">기타 사항 <span class="hint">(교육, 휴가 등 업무 외)</span></label><textarea class="wk-ta" style="min-height:80px" id="wk_thisEtc" placeholder="예) 연차휴가 (8/6)">' + esc(v.thisEtc) + '</textarea>' +
+      '<div class="wk-sec">차주 계획 (' + md(d.nextRange[0]) + '~' + md(d.nextRange[1]) + ')</div>' +
+      '<label for="wk_nextWork">업무 사항</label><textarea class="wk-ta" id="wk_nextWork" placeholder="예)\n정기 점검 방문\n- 인천교육청(8/11)">' + esc(v.nextWork) + '</textarea>' +
+      '<label for="wk_nextEtc">기타 사항</label><textarea class="wk-ta" style="min-height:80px" id="wk_nextEtc" placeholder="예) 연차휴가 예정 (8/13~8/14)">' + esc(v.nextEtc) + '</textarea>' +
+      '<div class="wk-tools"><button class="btn ghost sm" type="button" id="wkLeaves">🌴 내 휴가 불러오기</button></div>' +
+      '<div style="height:16px"></div><div style="display:flex;gap:8px"><button class="btn ghost" type="button" id="wkSave">임시 저장</button>' +
+      '<button class="btn" type="button" id="wkSend">' + (sent ? "다시 보내기" : "보내기") + '</button></div></div>';
+
+    if (d.history && d.history.length) {
+      h += '<div class="card"><h2>보낸 보고</h2>' + d.history.map(function (x) {
+        return '<div class="adj"><span>' + dot(x.friday) + ' (금)<br><span class="hint">' + esc(x.sentAt) + ' 발송</span></span>' +
+          '<button class="btn ghost sm" type="button" data-wk-open="' + esc(x.friday) + '">보기</button></div>'; }).join("") + '</div>';
+    }
+    $("weeklyBox").innerHTML = h;
+  }
+
+  $("weeklyBox").addEventListener("input", function (ev) {
+    if (ev.target.id && ev.target.id.indexOf("wk_") === 0) wkSaveLocal();
+  });
+  $("weeklyBox").addEventListener("click", function (ev) {
+    var t = ev.target.closest("button"); if (!t || !wk.data) return;
+    var d = wk.data;
+    if (t.dataset.wkWeek) {
+      var dt = parse(wk.friday); dt.setUTCDate(dt.getUTCDate() + (+t.dataset.wkWeek));
+      loadWeekly(iso(dt)); return;
+    }
+    if (t.dataset.wkOpen) { loadWeekly(t.dataset.wkOpen); window.scrollTo(0, 0); return; }
+    if (t.dataset.wkCcdel !== undefined) { wk.cc.splice(+t.dataset.wkCcdel, 1); wkSaveLocal(); renderWeeklyKeep(); return; }
+    if (t.id === "wkCcAdd") {
+      var e = prompt("참조로 추가할 이메일 (여러 개는 쉼표로)", "");
+      if (!e) return;
+      e.split(/[\s,;]+/).forEach(function (x) {
+        x = x.trim().toLowerCase();
+        if (!x) return;
+        if (x.indexOf("@") < 0) x += "@j2db.co.kr";   // 아이디만 쓰면 회사 메일로
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) { toast("⚠️ 이메일 형식이 아닙니다: " + x); return; }
+        if (wk.cc.indexOf(x) < 0) wk.cc.push(x);
+      });
+      wkSaveLocal(); renderWeeklyKeep(); return;
+    }
+    if (t.id === "wkPrev") {
+      if (($("wk_thisWork").value.trim() || "") && !confirm("금주 업무 사항을 지난주에 쓴 차주 계획으로 바꿀까요?")) return;
+      $("wk_thisWork").value = d.prevPlan.work || "";
+      if (d.prevPlan.etc && !$("wk_thisEtc").value.trim()) $("wk_thisEtc").value = String(d.prevPlan.etc).replace(/ 예정/g, "");
+      wkSaveLocal(); toast("지난주 차주 계획을 불러왔습니다. 실제 한 일로 고쳐 주세요."); return;
+    }
+    if (t.id === "wkLeaves") {
+      var add = function (id, list) {
+        var cur = $(id).value, lines = cur ? cur.split("\n") : [];
+        list.forEach(function (l) { if (lines.indexOf(l) < 0) lines.push(l); });
+        $(id).value = lines.filter(function (x) { return x.trim(); }).join("\n");
+      };
+      add("wk_thisEtc", d.leaves.thisWeek); add("wk_nextEtc", d.leaves.nextWeek);
+      wkSaveLocal();
+      toast(d.leaves.thisWeek.length + d.leaves.nextWeek.length ? "휴가를 기타 사항에 넣었습니다." : "이번 주·다음 주 휴가가 없습니다.");
+      return;
+    }
+    if (t.id === "wkSave") {
+      run("weeklySave", [getToken(), wkCurrent()], function (res) { localStorageDel(wkLocalKey(res.friday)); renderWeekly(res); toast("임시 저장했습니다."); });
+      return;
+    }
+    if (t.id === "wkSend") {
+      var cur = wkCurrent();
+      if (!cur.thisWork.trim() && !cur.nextWork.trim()) return toast("업무 사항을 입력해 주세요.");
+      if (!d.to.length) return toast("받는 사람이 지정되지 않았습니다. 관리자에게 문의해 주세요.");
+      var msg = "제목: " + d.subject + "\n받는 사람: " + d.to.map(function (x) { return x.name || x.email; }).join(", ") +
+        (cur.cc.length ? "\n참조: " + cur.cc.join(", ") : "") + "\n\n" + (d.report && d.report.status === "SENT" ? "고친 내용으로 다시 보낼까요?" : "보낼까요?");
+      if (!confirm(msg)) return;
+      run("weeklySend", [getToken(), cur], function (res) {
+        localStorageDel(wkLocalKey(res.friday)); renderWeekly(res);
+        toast("✉️ 주간보고를 보냈습니다.");
+      });
+      return;
+    }
+  });
+  // 참조 변경 시 입력 내용 유지한 채 다시 그림
+  function renderWeeklyKeep() {
+    var cur = wkCurrent(), d = wk.data;
+    var r = Object.assign({}, d.report || {}, cur);
+    if (!d.report) r.status = "";
+    renderWeekly(Object.assign({}, d, { report: Object.assign(r, { status: d.report ? d.report.status : "" }), cc: wk.cc }));
+    WK_FIELDS.forEach(function (k) { $("wk_" + k).value = cur[k]; });
+  }
+
   function downloadReport() {
     var d = admin.data, q = function (v) { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var head = ["이름", "이메일", "본사근무", "입사일", "퇴사일", "근속", "기준", "기간 시작", "기간 끝", "기본 발생", "조정", "총 발생", "사용", "잔여",
@@ -859,6 +1027,10 @@
       return;
     }
     if (t.id === "repDown") { downloadReport(); return; }
+    if (t.id === "wkToSave") {
+      run("adminWeeklySetTo", [getToken(), $("wkTo").value], function (w) { admin.weekly = w; renderAdmin(); toast("받는 사람을 저장했습니다."); });
+      return;
+    }
     if (t.id === "repMail") {
       run("adminEmailReport", [getToken()], function (r) { toast("✉️ " + r.to + " 으로 보냈습니다."); });
       return;
