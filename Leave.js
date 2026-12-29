@@ -14,11 +14,10 @@
  *  입사일 기준 (기존 연차계산 시트와 동일)
  *   - 입사일부터 1년 단위 기간. 근속 1년 미만은 매월 1일(최대 11일)
  *   - 근속 n년: 15일 + 2년마다 1일 (최대 25일)
- *  회계연도 기준 (법정 방식, 매년 1/1 발생)
- *   - 입사한 해: 입사 후 매월 1일 (최대 11일)
- *   - 입사 다음 해: 15 × (입사한 해 재직일수 ÷ 그해 일수), 0.5일 단위 올림
- *                  + 그해에 생기는 남은 월차 (입사 1년이 될 때까지)
- *   - 그 이후: 회계연도 근속 n년(= 올해 - 입사연도 - 1) → 15일 + 2년마다 1일 (최대 25일)
+ *  회계연도 기준 (매년 1/1 발생)
+ *   - 입사 1년 미만: 입사일부터 1년 동안 매월 1일 (최대 11일). 1/1에 리셋하지 않음
+ *   - 입사 1년이 된 해: 1년 되는 날~12/31, 15 × (남은 일수 ÷ 그해 일수), 0.5일 단위 올림
+ *   - 그 다음 해부터: 근속 n년(= 올해-입사연도-1 과 1/1 기준 만 근속 중 큰 값) → 15일 + 2년마다 1일 (최대 25일)
  *  공통
  *   - 사용: 승인된 '종일 연차'(주말·공휴일 제외) + 반차 0.5일, 기간 안에 든 날만
  *   - 남은 연차는 기간이 끝나면 소멸 (예외는 관리자가 '연차조정'으로 입력)
@@ -349,7 +348,7 @@ function _calcBalance_(emp, rows, holidays, master, at) {
 
   return {
     basis: g.basis,
-    basisLabel: g.basis === "FISCAL" ? `${at.slice(0, 4)}년 회계연도` : "입사일 기준",
+    basisLabel: g.label || (g.basis === "FISCAL" ? `${at.slice(0, 4)}년 회계연도` : "입사일 기준"),
     periodStart: g.periodStart,
     periodEnd: g.periodEnd,
     base: _round1_(g.granted),
@@ -367,6 +366,14 @@ function _calcBalance_(emp, rows, holidays, master, at) {
 function _leaveGrant_(J, T, policy) {
   const Y = Number(T.slice(0, 4));
   const fiscal = policy.basis === "FISCAL" && Y >= Number(policy.fiscalFromYear);
+  const anniv = _addMonths_(J, 12);   // 입사 1년 되는 날
+
+  // 입사 1년 미만: 기준과 관계없이 입사일부터 1년 동안 매월 1일 (1/1에 리셋하지 않음)
+  if (T >= J && T < anniv) {
+    const m = Math.min(11, _fullMonths_(J, T));
+    return { basis: "FIRST", label: "입사 1년 미만 (월차)", periodStart: J, periodEnd: _addDays_(anniv, -1),
+      granted: m, detail: `월차 ${m}일 (입사 1년까지 매월 1일, 최대 11일)` };
+  }
 
   if (!fiscal) {
     // 입사일 기준 (기존 연차계산 시트와 동일)
@@ -377,35 +384,25 @@ function _leaveGrant_(J, T, policy) {
     const cut = policy.basis === "FISCAL" ? `${Number(policy.fiscalFromYear) - 1}-12-31` : "";
     if (cut && end > cut) end = cut;
     const base = years >= 1 ? _annualByYears_(years) : 0;
-    const monthly = T >= J && T < _addMonths_(J, 12) ? Math.min(11, _fullMonths_(J, T)) : 0;
-    const detail = years >= 1 ? `근속 ${years}년 → ${base}일` : `1년 미만 월차 ${monthly}일`;
-    return { basis: "HIRE", periodStart: start, periodEnd: end, granted: base + monthly, detail };
+    return { basis: "HIRE", periodStart: start, periodEnd: end, granted: base, detail: `근속 ${years}년 → ${base}일` };
   }
 
   // 회계연도 기준
   const start = `${Y}-01-01`, end = `${Y}-12-31`;
-  const jy = Number(J.slice(0, 4));
   if (J > T) return { basis: "FISCAL", periodStart: start, periodEnd: end, granted: 0, detail: "입사 전" };
 
-  if (jy === Y) {
-    const m = Math.min(11, _fullMonths_(J, T));
-    return { basis: "FISCAL", periodStart: start, periodEnd: end, granted: m, detail: `입사 첫해 월차 ${m}일` };
+  // 입사 1년이 된 해: 1년 되는 날부터 12/31까지 남은 기간 비율만큼 (15일 × 남은 일수 ÷ 그해 일수, 0.5일 단위 올림)
+  if (anniv.slice(0, 4) === String(Y)) {
+    const yearDays = _daysBetween_(start, `${Y + 1}-01-01`);
+    const rest = _daysBetween_(anniv, `${Y + 1}-01-01`);
+    const prorate = Math.ceil(15 * rest / yearDays * 2) / 2;
+    return { basis: "FISCAL", periodStart: anniv, periodEnd: end, granted: prorate,
+      detail: `입사 1년 후 비례 ${prorate}일 (${rest}/${yearDays}일)` };
   }
 
-  if (jy === Y - 1) {
-    const yearDays = _daysBetween_(`${jy}-01-01`, `${jy + 1}-01-01`);
-    const worked = _daysBetween_(J, `${jy + 1}-01-01`);
-    const prorate = Math.ceil(15 * worked / yearDays * 2) / 2;
-    let monthly = 0;
-    for (let k = 1; k <= 11; k++) {
-      const d = _addMonths_(J, k);
-      if (d <= T && d.slice(0, 4) === String(Y)) monthly++;
-    }
-    return { basis: "FISCAL", periodStart: start, periodEnd: end, granted: prorate + monthly,
-      detail: `비례 ${prorate}일(${worked}/${yearDays}일)` + (monthly ? ` + 월차 ${monthly}일` : "") };
-  }
-
-  const n = Y - jy - 1;
+  // 그 다음 해부터: 근속 n년 → 15일 + 2년마다 1일
+  //   n = (올해 - 입사연도 - 1) 과 (1/1 기준 만 근속연수) 중 큰 값 (1월 1일 입사자도 불리하지 않게)
+  const n = Math.max(1, Y - Number(J.slice(0, 4)) - 1, _fullYears_(J, start));
   const base = _annualByYears_(n);
   return { basis: "FISCAL", periodStart: start, periodEnd: end, granted: base, detail: `회계연도 근속 ${n}년 → ${base}일` };
 }
