@@ -48,6 +48,8 @@
     .result { margin-top: 6px; font-size: 13px; color: var(--muted); }
     .denyBox { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: #1f2937; font-size: 13px; }
     .newPill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
+    .devTag { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #fff3e0; color: #e65100; font-size: 11px; font-weight: 700; vertical-align: middle; }
+    nav .devTag { position: absolute; top: 2px; left: 50%; margin-left: 6px; padding: 0 4px; font-size: 9px; line-height: 14px; }
     .wk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .wk-title { font-weight: 700; font-size: 16px; text-align: center; flex: 1; }
     .wk-sub { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; word-break: break-all; }
@@ -272,7 +274,7 @@
     <button data-tab="mine" id="mineTab"><span class="ic">📋</span>내 휴가<span class="dot hidden" id="mineDot"></span></button>
     <button data-tab="inbox" id="inboxTab"><span class="ic">✅</span>승인함<span class="dot hidden" id="inboxDot"></span></button>
     <button data-tab="team"><span class="ic">📅</span>팀 일정</button>
-    <button data-tab="weekly" id="weeklyTab"><span class="ic">📝</span>주간보고</button>
+    <button data-tab="weekly" id="weeklyTab"><span class="ic">📝</span>주간보고<span class="devTag">개발중</span></button>
     <button data-tab="admin" id="adminTab" class="hidden"><span class="ic">⚙️</span>관리</button>
   </nav>
 
@@ -902,8 +904,9 @@
     var md = function (x) { return (+x.slice(5, 7)) + "/" + (+x.slice(8, 10)); };
 
     var h = '<div class="card"><div class="wk-head"><button class="cal-nav" type="button" data-wk-week="-7" aria-label="이전 주">‹</button>' +
-      '<div><div class="wk-title">' + dot(d.friday) + ' (금) 주간보고</div><div class="wk-sub">' + esc(d.subject) + '</div></div>' +
-      '<button class="cal-nav" type="button" data-wk-week="7" aria-label="다음 주">›</button></div>' + banner +
+      '<div><div class="wk-title">' + dot(d.friday) + ' (금) 주간보고 <span class="devTag">개발중</span></div><div class="wk-sub">' + esc(d.subject) + '</div></div>' +
+      '<button class="cal-nav" type="button" data-wk-week="7" aria-label="다음 주">›</button></div>' +
+      '<div class="wk-banner warn">🚧 (개발중) 시험 운영 중인 기능입니다. 보낸 메일과 첨부 파일을 한 번 확인해 주세요.</div>' + banner +
       '<div class="hint" style="margin-top:10px">작성자 <b>' + esc(d.author) + '</b> · 금주 ' + md(d.thisRange[0]) + '~' + md(d.thisRange[1]) + ' · 차주 ' + md(d.nextRange[0]) + '~' + md(d.nextRange[1]) + '</div>' +
       '<label>받는 사람</label><div>' + (d.to.length ? d.to.map(function (t) { return '<span class="pill">' + esc(t.name || t.email) + '</span>'; }).join("") : '<span class="hint" style="color:var(--bad)">관리자가 받는 사람을 아직 지정하지 않았습니다.</span>') + '</div>' +
       '<label>참조</label><div id="wkCc">' + wk.cc.map(function (c, i) { return '<span class="pill">' + esc(c) + '<button type="button" data-wk-ccdel="' + i + '" aria-label="삭제">×</button></span>'; }).join("") +
