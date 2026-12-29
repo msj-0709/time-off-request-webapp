@@ -66,6 +66,7 @@ function _bootstrap_(ctx, manager, opts) {
     subTypes: LEAVE_SUB_TYPES,
     // 잔여 연차는 메모리의 신청 데이터로 바로 계산 (Leave.js) → 추가 시트 읽기 없음 (직원·조정은 캐시)
     balance: _myBalance_(ctx.email, myName, rows, holidays),
+    yearUsage: _myYearUsage_(ctx.email, myName, rows, holidays),
     refresh: !!opts.refresh,
     pendingDays,
     holidays: Object.keys(holidays),
@@ -192,6 +193,16 @@ function cancelRequest(token, id) {
 }
 
 // ========== Private ==========
+
+/** 올해 내 휴가 사용 (직원관리에 있으면 그 이름·이메일, 없으면 로그인 정보로) */
+function _myYearUsage_(email, name, rows, holidays) {
+  try {
+    const emp = _leaveMaster_(rows).employees.find(e => e.email && e.email === email) || { email, name };
+    return _yearUsage_(emp, rows, holidays, _fmt_(new Date()).slice(0, 4));
+  } catch (e) {
+    return null;
+  }
+}
 
 /** 연차 신청 가능 여부: 현재 연차 기간 안의 신청인데 (잔여 - 승인 대기) ≤ 0 이면 거절 */
 function _checkLeaveAvailable_(ctx, name, rows, start) {

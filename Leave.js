@@ -451,6 +451,51 @@ function _leaveUsed_(emp, rows, holidays, ps, pe) {
   return used;
 }
 
+/**
+ * 연도별 휴가 사용 (1/1~12/31, 승인된 건만)
+ * 연차: 종일(연차 구분이 비어 있는 예전 행 포함)은 주말·공휴일 제외 일수, 반차는 0.5
+ * 그 밖의 휴가(경조휴가·병가·공가·기타)는 종류별 일수
+ */
+function _yearUsage_(emp, rows, holidays, year) {
+  const ys = `${year}-01-01`, ye = `${year}-12-31`;
+  const out = { year: Number(year), annual: 0, fullDays: 0, halfCount: 0, other: {}, otherTotal: 0 };
+  rows.forEach(r => {
+    if (r.state !== STATES.APPROVED) return;
+    const em = String(r.이메일주소 || "").toLowerCase();
+    const nm = String(r.요청자 || "").trim();
+    if (!((emp.email && em === emp.email) || (emp.name && nm === emp.name))) return;
+    const s = _fmt_(r.휴가시작일자), e = _fmt_(r.휴가종료일자) || s;
+    if (!s) return;
+    const type = String(r.휴가구분 || "").trim() || "연차";
+    const sub = String(r.연차구분 || "");
+    if (type === "연차" && sub.indexOf("반차") >= 0) {
+      if (s >= ys && s <= ye) { out.annual += 0.5; out.halfCount++; }
+      return;
+    }
+    const a = s > ys ? s : ys, b = e < ye ? e : ye;
+    if (a > b) return;
+    const n = _leaveDays_(a, b, "종일 연차", holidays);
+    if (type === "연차") { out.annual += n; out.fullDays += n; }
+    else { out.other[type] = (out.other[type] || 0) + n; out.otherTotal += n; }
+  });
+  return out;
+}
+
+/** 관리자: 연도별 직원 휴가 사용 현황 */
+function adminYearUsage(token, year) {
+  _requireAdmin_(token);
+  const y = Number(year) || Number(_fmt_(new Date()).slice(0, 4));
+  const rows = new SheetManager(_getResponseSheet()).data;
+  const holidays = _getHolidays_();
+  const master = _leaveMaster_(rows);
+  return {
+    year: y,
+    list: master.employees.map(e => Object.assign({ name: e.name, email: e.email, hq: e.hq !== false,
+      retired: !!(e.leaveDate && e.leaveDate < `${y}-01-01`) }, _yearUsage_(e, rows, holidays, y)))
+      .filter(x => !x.retired)
+  };
+}
+
 // ---- 날짜 계산 ('yyyy-MM-dd' 문자열) ----
 function _ymd_(s) { return s.split("-").map(Number); }
 function _iso_(y, m, d) { return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; }

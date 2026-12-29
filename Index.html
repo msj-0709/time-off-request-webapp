@@ -48,6 +48,13 @@
     .result { margin-top: 6px; font-size: 13px; color: var(--muted); }
     .denyBox { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: #1f2937; font-size: 13px; }
     .newPill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
+    .yu { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; margin-top: 4px; }
+    .yu b { display: block; font-size: 22px; } .yu span { font-size: 12px; color: var(--muted); } .yu .main b { color: var(--primary); }
+    .ytab { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 6px; }
+    .ytab th { font-size: 12px; color: var(--muted); font-weight: 600; text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+    .ytab td { text-align: right; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+    .ytab th:first-child, .ytab td:first-child { text-align: left; }
+    .ytab tr.tot td { font-weight: 700; border-bottom: 0; }
     .devTag { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #fff3e0; color: #e65100; font-size: 11px; font-weight: 700; vertical-align: middle; }
     nav .devTag { position: absolute; top: 2px; left: 50%; margin-left: 6px; padding: 0 4px; font-size: 9px; line-height: 14px; }
     .wk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -477,11 +484,24 @@
       (actions || "") + '</div>';
   }
 
+  function otherText(o) {
+    return Object.keys(o || {}).map(function (k) { return k + " " + o[k] + "일"; }).join(" · ");
+  }
+  // 올해 내가 쓴 휴가 요약
+  function yearUsageCard() {
+    var u = data.yearUsage; if (!u) return "";
+    return '<div style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line)"><h2>' + u.year + '년 사용</h2><div class="yu">' +
+      '<div class="main"><b>' + u.annual + '</b><span>연차 사용(일)</span></div>' +
+      '<div><b>' + u.fullDays + '</b><span>종일 연차(일)</span></div>' +
+      '<div><b>' + u.halfCount + '</b><span>반차(회)</span></div></div>' +
+      '<div class="hint" style="margin-top:6px">승인된 휴가 기준 · 1/1~12/31' + (u.otherTotal ? '<br>그 밖의 휴가: ' + esc(otherText(u.other)) + ' (연차에서 빠지지 않음)' : '') + '</div></div>';
+  }
+
   function renderMine() {
     var list = data.mine;
-    if (!list.length) { $("mineList").innerHTML = '<h2>내 휴가</h2><div class="empty">신청 내역이 없습니다.</div>'; return; }
+    if (!list.length) { $("mineList").innerHTML = yearUsageCard() + '<h2>내 휴가</h2><div class="empty">신청 내역이 없습니다.</div>'; return; }
     var seen = localStorageGet("seenDecided") || "";
-    $("mineList").innerHTML = '<h2>내 휴가 (' + list.length + ')</h2>' + list.map(function (r) {
+    $("mineList").innerHTML = yearUsageCard() + '<h2>내 휴가 (' + list.length + ')</h2>' + list.map(function (r) {
       var canCancel = r.id && (r.state === "PENDING" || (r.state === "APPROVED" && r.start > data.today));
       var act = "";
       if ((r.state === "APPROVED" || r.state === "DENIED") && (r.actorName || r.decidedAt)) {
@@ -749,6 +769,26 @@
   function loadAdmin() {
     adminCall("adminGetLeave");
     run("adminWeeklyGet", [getToken()], function (w) { admin.weekly = w; renderAdmin(); }, function () {}, { silent: true });
+    loadYearUsage(admin.year || +data.today.slice(0, 4));
+  }
+  function loadYearUsage(y) {
+    run("adminYearUsage", [getToken(), y], function (u) { admin.year = u.year; admin.usage = u; renderAdmin(); }, function () {}, { silent: true });
+  }
+
+  function yearUsageAdminCard() {
+    var u = admin.usage; if (!u) return "";
+    var list = u.list.slice().sort(function (a, b) { return b.annual - a.annual || a.name.localeCompare(b.name); });
+    var tot = { annual: 0, halfCount: 0, otherTotal: 0 };
+    list.forEach(function (x) { tot.annual += x.annual; tot.halfCount += x.halfCount; tot.otherTotal += x.otherTotal; });
+    return '<div class="card"><div class="wk-head"><button class="cal-nav" type="button" data-yu="-1" aria-label="이전 해">‹</button>' +
+      '<div class="wk-title">' + u.year + '년 휴가 사용 현황</div><button class="cal-nav" type="button" data-yu="1" aria-label="다음 해">›</button></div>' +
+      '<table class="ytab"><tr><th>이름</th><th>연차(일)</th><th>반차(회)</th><th>그 밖의 휴가</th></tr>' +
+      list.map(function (x) {
+        return '<tr><td>' + esc(x.name) + (x.hq ? '' : ' <span class="hint">본사 외</span>') + '</td><td><b>' + x.annual + '</b></td><td>' + x.halfCount + '</td>' +
+          '<td style="font-size:12px">' + (x.otherTotal ? esc(otherText(x.other)) : '-') + '</td></tr>';
+      }).join("") +
+      '<tr class="tot"><td>합계</td><td>' + (Math.round(tot.annual * 10) / 10) + '</td><td>' + tot.halfCount + '</td><td>' + (tot.otherTotal ? tot.otherTotal + '일' : '-') + '</td></tr></table>' +
+      '<div class="hint" style="margin-top:6px">승인된 휴가 기준 · 1/1~12/31 · 연차 = 종일 일수 + 반차 × 0.5 (주말·공휴일 제외)</div></div>';
   }
 
   function weeklyAdminCard() {
@@ -789,6 +829,7 @@
       '· 매년 7월 1일(1차)·10월 1일(2차) → 남은 연차가 있는 본사 직원에게 사용 안내 메일 (발송 기록: 연차촉진기록 시트)</div>' +
       '<div style="height:8px"></div><button class="btn ghost sm" type="button" id="promoNow">🌴 남은 연차 안내 메일 지금 보내기</button></div>';
 
+    h += yearUsageAdminCard();
     h += weeklyAdminCard();
     if (admin.edit) h += editCard();
 
@@ -1019,7 +1060,7 @@
   }
 
   $("adminBox").addEventListener("click", function (ev) {
-    var t = ev.target.closest("[data-hq],[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
+    var t = ev.target.closest("[data-yu],[data-hq],[data-emp-edit],[data-emp-new],[data-adj-del],button") || ev.target;
     if (t.dataset.hq !== undefined) {
       var nm = t.dataset.hq, emp = admin.data.employees.filter(function (x) { return x.name === nm; })[0];
       if (!emp) return;
@@ -1029,6 +1070,7 @@
       adminCall("adminSetHq", [nm, next], next ? nm + " 님: 본사 근무" : nm + " 님: 본사 외 근무");
       return;
     }
+    if (t.dataset.yu) { loadYearUsage((admin.year || +data.today.slice(0, 4)) + (+t.dataset.yu)); return; }
     if (t.id === "repDown") { downloadReport(); return; }
     if (t.id === "wkToSave") {
       run("adminWeeklySetTo", [getToken(), $("wkTo").value], function (w) { admin.weekly = w; renderAdmin(); toast("받는 사람을 저장했습니다."); });
